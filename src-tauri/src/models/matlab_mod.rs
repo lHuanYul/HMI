@@ -1,8 +1,9 @@
 use libloading::{Library, Symbol};
 use libc::{c_char, c_double, c_int};
 use log::{debug, error, info};
+use tauri::{AppHandle, Manager};
 use std::{error::Error, ffi::{c_void, CStr, CString}, path::Path, ptr};
-use crate::{models::directory_mod::{create_file, path_to_string}};
+use crate::{models::directory_mod::{create_file, path_to_string}, GlobalState};
 
 pub const MATLAB_LIBENG_DLL_PATH: &str = "C:/Program Files/MATLAB/R2024b/bin/win64/libeng.dll";
 const MATLAB_LIBMX_DLL_PATH: &str = "C:/Program Files/MATLAB/R2024b/bin/win64/libmx.dll";
@@ -14,6 +15,7 @@ const CHARTS_FOLDER_PATH: &str = "./generate/chart";
 
 /// Function pointer types matching libeng.dll and libmx.dll exports
 type EngOpenFn       = unsafe extern "C" fn(*const c_char) -> *mut Engine;
+type EngCloseFn      = unsafe extern "C" fn(*mut Engine) -> c_int;
 type EngSetVisibleFn = unsafe extern "C" fn(*mut Engine, c_int) -> c_int;
 type EngEvalStringFn = unsafe extern "C" fn(*mut Engine, *const c_char) -> c_int;
 type EngGetVarFn     = unsafe extern "C" fn(*mut Engine, *const c_char) -> *mut MxArray;
@@ -25,6 +27,7 @@ pub struct MatlabEngine {
     eng_lib: Option<Library>,
     mx_lib: Option<Library>,
     eng_open: Option<EngOpenFn>,
+    eng_close: Option<EngCloseFn>,
     eng_set_visible: Option<EngSetVisibleFn>,
     eng_eval_string: Option<EngEvalStringFn>,
     eng_get_var: Option<EngGetVarFn>,
@@ -35,12 +38,43 @@ pub struct MatlabEngine {
 }
 
 impl MatlabEngine {
+    /// 建立未連接的引擎；實際連接由 `connect()` 進行（使用者在介面上選擇後才呼叫）
     pub fn new() -> Self {
+        MatlabEngine {
+            eng_lib: None,
+            mx_lib: None,
+            eng_open: None,
+            eng_close: None,
+            eng_set_visible: None,
+            eng_eval_string: None,
+            eng_get_var: None,
+            mx_get_string: None,
+            mx_get_pr: None,
+            engine: ptr::null_mut(),
+            enabled: false,
+        }
+    }
+
+    /// 本機是否安裝 MATLAB（找得到 libeng.dll）
+    pub fn is_available() -> bool {
+        Path::new(MATLAB_LIBENG_DLL_PATH).exists()
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.enabled
+    }
+
+    /// 載入 MATLAB 動態庫並啟動引擎（耗時數秒，請在背景執行緒呼叫）
+    pub fn connect(&mut self) -> Result<(), String> {
+        if self.enabled {
+            return Ok(());
+        }
         info!("Trying to load MATLAB engine");
         let mut engine = MatlabEngine {
             eng_lib: None,
             mx_lib: None,
             eng_open: None,
+            eng_close: None,
             eng_set_visible: None,
             eng_eval_string: None,
             eng_get_var: None,
@@ -50,38 +84,38 @@ impl MatlabEngine {
             enabled: false,
         };
         if !Path::new(MATLAB_LIBENG_DLL_PATH).exists() {
-            info!(
-                "找不到 MATLAB Engine 動態庫（{}），跳過 MATLAB 功能初始化",
-                MATLAB_LIBENG_DLL_PATH
-            );
-            return engine;
+            let msg = format!("找不到 MATLAB Engine 動態庫（{}）", MATLAB_LIBENG_DLL_PATH);
+            info!("{}", msg);
+            return Err(msg);
         }
         // 載入引擎庫 libeng.dll
         match unsafe { Library::new(MATLAB_LIBENG_DLL_PATH) } {
             Ok(lib) => {
-                let (open_fn, set_vis_fn, eval_fn, get_var_fn) = unsafe {
+                let (open_fn, close_fn, set_vis_fn, eval_fn, get_var_fn) = unsafe {
                     let eng_open_sym: Symbol<EngOpenFn> = lib.get(b"engOpen\0").expect("找不到 engOpen");
+                    let eng_close_sym: Symbol<EngCloseFn> = lib.get(b"engClose\0").expect("找不到 engClose");
                     let eng_set_visible_sym: Symbol<EngSetVisibleFn> = lib.get(b"engSetVisible\0").expect("找不到 engSetVisible");
                     let eng_eval_string_sym: Symbol<EngEvalStringFn> = lib.get(b"engEvalString\0").expect("找不到 engEvalString");
                     let eng_get_var_sym: Symbol<EngGetVarFn> = lib.get(b"engGetVariable\0").expect("找不到 engGetVariable");
-                    (*eng_open_sym, *eng_set_visible_sym, *eng_eval_string_sym, *eng_get_var_sym)
+                    (*eng_open_sym, *eng_close_sym, *eng_set_visible_sym, *eng_eval_string_sym, *eng_get_var_sym)
                 };
                 engine.eng_lib = Some(lib);
                 engine.eng_open = Some(open_fn);
+                engine.eng_close = Some(close_fn);
                 engine.eng_set_visible = Some(set_vis_fn);
                 engine.eng_eval_string = Some(eval_fn);
                 engine.eng_get_var = Some(get_var_fn);
             }
             Err(e) => {
-                error!("載入 libeng.dll 失敗，MATLAB 功能將略過：  {}", e);
+                let msg = format!("載入 libeng.dll 失敗：{}", e);
+                error!("{}", msg);
+                return Err(msg);
             }
         }
         if !Path::new(MATLAB_LIBMX_DLL_PATH).exists() {
-            info!(
-                "找不到 MATLAB MEX 動態庫（{}），跳過 MEX 功能",
-                MATLAB_LIBMX_DLL_PATH
-            );
-            return engine;
+            let msg = format!("找不到 MATLAB MEX 動態庫（{}）", MATLAB_LIBMX_DLL_PATH);
+            info!("{}", msg);
+            return Err(msg);
         }
         // 載入資料庫 libmx.dll
         match unsafe { Library::new(MATLAB_LIBMX_DLL_PATH) } {
@@ -96,14 +130,18 @@ impl MatlabEngine {
                 engine.mx_get_pr = Some(get_pr_fn);
             }
             Err(e) => {
-                error!("載入 libmx.dll 失敗，MATLAB 功能將略過：  {}", e);
+                let msg = format!("載入 libmx.dll 失敗：{}", e);
+                error!("{}", msg);
+                return Err(msg);
             }
         }
         // 初始化引擎
         if let Some(open_fn) = engine.eng_open {
             let eng = unsafe { open_fn(ptr::null()) };
             if eng.is_null() {
-                error!("engOpen 回傳 null，MATLAB 功能停用");
+                let msg = "engOpen 回傳 null，MATLAB 啟動失敗".to_string();
+                error!("{}", msg);
+                return Err(msg);
             } else {
                 engine.engine = eng;
                 engine.enabled = true;
@@ -113,7 +151,19 @@ impl MatlabEngine {
                 info!("成功啟動 MATLAB 引擎");
             }
         }
-        engine
+        *self = engine;
+        Ok(())
+    }
+
+    /// 關閉 MATLAB 引擎
+    pub fn disconnect(&mut self) {
+        if self.enabled {
+            if let Some(close_fn) = self.eng_close {
+                unsafe { close_fn(self.engine); }
+            }
+            info!("MATLAB 引擎已關閉");
+        }
+        *self = MatlabEngine::new();
     }
 
     /// 在引擎不可用時跳過執行
@@ -227,4 +277,44 @@ pub fn get_engine_cwd(engine: &mut MatlabEngine,) -> Result<String, String> {
 
     info!("MATLAB Engine working directory: {}", _path);
     Ok(path)
+}
+
+// ============================================================================
+// Tauri commands
+// ============================================================================
+
+/// 本機是否安裝 MATLAB
+#[tauri::command]
+pub fn matlab_available() -> bool {
+    MatlabEngine::is_available()
+}
+
+#[tauri::command]
+pub fn matlab_check_open(app: AppHandle) -> bool {
+    let global_state = app.state::<GlobalState>();
+    let connected = global_state.matlab_engine.lock()
+        .map(|eng| eng.is_connected())
+        .unwrap_or(false);
+    connected
+}
+
+/// 連接 MATLAB（啟動引擎需數秒，在背景執行緒進行以免卡住介面）
+#[tauri::command]
+pub async fn matlab_connect(app: AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let global_state = app.state::<GlobalState>();
+        let mut eng = global_state.matlab_engine.lock().map_err(|e| e.to_string())?;
+        eng.connect()?;
+        Ok("MATLAB 已連接".to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn matlab_disconnect(app: AppHandle) -> Result<String, String> {
+    let global_state = app.state::<GlobalState>();
+    let mut eng = global_state.matlab_engine.lock().map_err(|e| e.to_string())?;
+    eng.disconnect();
+    Ok("MATLAB 已中斷".to_string())
 }

@@ -1,39 +1,58 @@
 import { type FC } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Wifi } from 'lucide-react';
-import { ReadyState } from 'react-use-websocket';
 import { Button, ThemeButton } from '@/components/ui/button';
-import { navRoutes } from '@/pages';
+import { navRoutes, type NavRoute } from '@/pages';
+import {
+  useConnectionStatuses, type ConnectionName, type ConnectionStatus,
+} from '@/hooks/useConnectionStatus';
 
-interface NavbarProps {
-  controlReadyState?: ReadyState;
-  dataReadyState?: ReadyState;
-  robotReadyState?: ReadyState;
-  serialReadyState?: ReadyState;
-}
+// 連線狀態對應的圓點顏色
+const STATUS_DOT_STYLE: Record<ConnectionStatus, string> = {
+  connected: 'bg-green-500 animate-pulse',  // 已連線
+  disconnected: 'bg-yellow-400',            // 未連線
+  lost: 'bg-red-500',                       // 連線意外中斷
+};
+const STATUS_TEXT: Record<ConnectionStatus, string> = {
+  connected: '已連線',
+  disconnected: '未連線',
+  lost: '連線中斷',
+};
 
-export const Navbar: FC<NavbarProps> = (props) => {
+// 只有這些分頁顯示連線圓點
+const isConnectionName = (key: string): key is ConnectionName =>
+  key === 'serial' || key === 'wifi' || key === 'ui';
+
+export const Navbar: FC = () => {
   const location = useLocation();
+  const statuses = useConnectionStatuses();
 
-  const stateMap: Record<string, any> = {
-    serial: props.serialReadyState,
-    control: props.controlReadyState,
-    data: props.dataReadyState,
-    robot: props.robotReadyState,
-  };
-
-  const getConnectionBadge = (readyState?: ReadyState) => {
-    if (readyState === undefined) {
-      return <div className='w-2 h-2 rounded-full bg-gray-400'></div>;
-    }
-
-    const isConnected = readyState === ReadyState.OPEN;
+  const getConnectionBadge = (name: ConnectionName) => {
+    const status = statuses[name];
     return (
       <div
-        className={`w-2 h-2 rounded-full ${
-          isConnected ? 'bg-green-500 animate-pulse' : 'bg-red-500'
-        }`}
+        className={`w-2 h-2 rounded-full ${STATUS_DOT_STYLE[status]}`}
+        title={STATUS_TEXT[status]}
       ></div>
+    );
+  };
+
+  // 按鈕內容：有 indicators 的分頁（連接）依序顯示「圖示 + 圓點」；
+  // 其他分頁顯示圖示，若本身有連線狀態（元件）再加圓點
+  const renderIcons = (item: NavRoute) => {
+    if (item.indicators) {
+      return item.indicators.map(({ name, icon: Icon }) => (
+        <span key={name} className='flex items-center gap-1'>
+          <Icon className='w-4 h-4' />
+          {getConnectionBadge(name)}
+        </span>
+      ));
+    }
+    return (
+      <>
+        <item.icon className='w-4 h-4' />
+        {isConnectionName(item.key) && getConnectionBadge(item.key)}
+      </>
     );
   };
 
@@ -42,10 +61,12 @@ export const Navbar: FC<NavbarProps> = (props) => {
       <div className='max-w-7xl mx-auto px-4'>
         <div className='flex justify-between items-center h-16'>
           {/* Logo/Title */}
-          <div className='flex items-center'>
+          <Link to='/' className='flex items-center hover:opacity-80 transition-opacity'>
             <Wifi className='w-8 h-8 text-blue-500 mr-3' />
-            <h1 className='text-2xl font-bold own-text-gray-900'>ESP32 車輛系統</h1>
-          </div>
+            <h1 className='text-2xl font-bold own-text-gray-900'>
+              車輛系統
+            </h1>
+          </Link>
 
           {/* Navigation Links */}
           <div className='flex space-x-4'>
@@ -55,9 +76,8 @@ export const Navbar: FC<NavbarProps> = (props) => {
                   variant={location.pathname === `/${item.key}` ? 'default' : 'outline'}
                   className='flex items-center gap-2'
                 >
-                  <item.icon className='w-4 h-4'/>
+                  {renderIcons(item)}
                   {item.label}
-                  {getConnectionBadge(stateMap[item.key])}
                 </Button>
               </Link>
             ))}

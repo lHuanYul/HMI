@@ -1,6 +1,5 @@
 import { useEffect, useState, type FC } from 'react';
 import { ReadyState } from 'react-use-websocket';
-import { VehicleHeader } from './VehicleHeader';
 import { DirectionControls } from './DirectionControls';
 import { SpeedControl } from './SpeedControl';
 import { VehicleStatusPanel } from './VehicleStatusPanel';
@@ -56,7 +55,6 @@ const Controller: FC<WebAndSerialProps> = ({ sendMessage, lastMessage, readyStat
     currentDirection,
     updateSpeed,
     updateMovementStatus,
-    getConnectionStatus,
   } = useVehicleStatus();
 
   const { logs, addLog, clearLogs } = useVehicleLogs();
@@ -273,7 +271,6 @@ const Controller: FC<WebAndSerialProps> = ({ sendMessage, lastMessage, readyStat
     });
   };
 
-  const connectionStatus = getConnectionStatus(readyState);
   const webSktIsDisabled = readyState !== ReadyState.OPEN;
   const canIsDisabled = CANPortConfig.readyState !== ReadyState.OPEN;
   const [disabled, setDisabled] = useState(false);
@@ -286,8 +283,6 @@ const Controller: FC<WebAndSerialProps> = ({ sendMessage, lastMessage, readyStat
       {(trackMode === 'auto' || open) && (
         <Rfid uid={uid} open={open} setOpen={setOpen} sendMapCommand={sendMapCommand} />
       )}
-      <VehicleHeader connectionStatus={connectionStatus} />
-
       <div className='grid grid-cols-1 lg:grid-cols-3 gap-6'>
         <DirectionControls
           onForward={handleForward}

@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Car, Database, Wifi, ArrowRight } from 'lucide-react';
-import { WEBSOCKET_CONFIG } from '../config/websocket';
 
 const HomePage: FC = () => {
   return (
@@ -15,7 +14,7 @@ const HomePage: FC = () => {
             <Wifi className="w-16 h-16 text-blue-600" />
           </div>
           <h1 className="text-4xl font-bold own-text-gray-900 mb-4">
-            ESP32 車輛控制系統
+            車輛控制系統
           </h1>
           <p className="text-xl own-text-gray-600 max-w-2xl mx-auto">
             一個完整的物聯網車輛控制解決方案，支援即時控制和數據監控
@@ -87,7 +86,7 @@ const HomePage: FC = () => {
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
                   <p className="font-medium user-text-theme-gray-700">WebSocket 連線</p>
-                  <p className="own-text-gray-600">{WEBSOCKET_CONFIG.url}</p>
+                  <p className="own-text-gray-600">於「連接」頁輸入 IP 後手動連線</p>
                 </div>
                 <div>
                   <p className="font-medium user-text-theme-gray-700">通訊協議</p>

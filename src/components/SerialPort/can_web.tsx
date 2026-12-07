@@ -30,6 +30,7 @@ function hexToUint16(hexStr: string): number
   return value;
 }
 
+/* 目前未使用，保留備用
 function bytesToHex(bytes: ArrayLike<number>): string
 {
   let result = "";
@@ -38,6 +39,7 @@ function bytesToHex(bytes: ArrayLike<number>): string
   }
   return result.trimEnd();
 }
+*/
 
 const WebCANConsole: FC<WebCANConsoleProps> = ({ CANPortConfig, setCANPortConfig, dataReceive, dataStatistics }) =>
 {

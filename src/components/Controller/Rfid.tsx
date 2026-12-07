@@ -1,5 +1,5 @@
 import { useEffect, useState, type FC } from 'react';
-import { Button } from '@/components/ui/button';
+import { ActionButton } from '@/components/ui/button';
 import {
   Dialog,
   DialogClose,
@@ -140,12 +140,12 @@ const Rfid: FC<Props> = ({ open, setOpen, uid, sendMapCommand }) => {
         </div>
         <DialogFooter>
           <DialogClose asChild>
-            <Button variant='outline'>Cancel</Button>
+            <ActionButton color='gray' className='h-9 px-3'>Cancel</ActionButton>
           </DialogClose>
           <DialogClose asChild>
-            <Button type='button' onClick={handleSave}>
+            <ActionButton color='green' className='h-9 px-3' onClick={handleSave}>
               Save changes
-            </Button>
+            </ActionButton>
           </DialogClose>
         </DialogFooter>
       </DialogContent>

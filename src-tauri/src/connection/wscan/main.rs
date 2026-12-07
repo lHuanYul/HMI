@@ -8,10 +8,8 @@ use log::{error, info, trace};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Emitter};
 use crate::{
-    models::{
-        serial_port::SerialPortManager,
-        data::vehicle::{MotorSide, RpmType},
-    },
+    connection::serial_port::SerialPortManager,
+    models::data::vehicle::{MotorSide, RpmType},
     GlobalState
 };
 

@@ -1,4 +1,5 @@
 pub mod models;
+pub mod connection;
 
 use tauri::AppHandle;
 use std::{path::PathBuf, sync::Mutex as SyncMutex};
@@ -6,12 +7,13 @@ use tokio::sync::{Mutex as AsyncMutex};
 use log::LevelFilter;
 use crate::models::{
     directory_mod, log_mod, matlab_mod::{self},
-    wscan, data, wsfdcan,
+    data,
 };
+use crate::connection::{wscan, wsfdcan, wifi};
 // use crate::models::{
 //     loop_cmd_mod, map_mod, 
 //     mcu_control_mod, mcu_store_mod, plotter_mod::{self}, tauri_test_mod,
-//     uart_packet_mod, wifi_mod::{self}, wifi_packet_mod,
+//     uart_packet_mod,
 // };
 
 /// Set const
@@ -30,14 +32,14 @@ pub struct GlobalState {
     pub wsfdcan_manager:            AsyncMutex<wsfdcan::WSFdCanManager>,
     pub vehicle_data:               AsyncMutex<data::vehicle::VehicleDatas>,
     pub matlab_engine:              SyncMutex <matlab_mod::MatlabEngine>,
+    pub wifi_manager:               AsyncMutex<wifi::WifiAsyncManager>,
+    pub wifi_tcp_receive_buffer:    AsyncMutex<wifi::WifiTrceBuffer>,
+    pub wifi_tcp_transmit_buffer:   AsyncMutex<wifi::WifiTrceBuffer>,
+    pub wifi_udp_receive_buffer:    AsyncMutex<wifi::WifiTrceBuffer>,
+    pub wifi_udp_transmit_buffer:   AsyncMutex<wifi::WifiTrceBuffer>,
 
     // pub uart_receive_buffer:        AsyncMutex<uart_packet_mod::UartTransceiveBuffer>,
     // pub uart_transmit_buffer:       AsyncMutex<uart_packet_mod::UartTransceiveBuffer>,
-    // pub wifi_manager:               AsyncMutex<wifi_mod::WifiAsyncManager>,
-    // pub wifi_tcp_receive_buffer:    AsyncMutex<wifi_packet_mod::WifiTrceBuffer>,
-    // pub wifi_tcp_transmit_buffer:   AsyncMutex<wifi_packet_mod::WifiTrceBuffer>,
-    // pub wifi_udp_receive_buffer:    AsyncMutex<wifi_packet_mod::WifiTrceBuffer>,
-    // pub wifi_udp_transmit_buffer:   AsyncMutex<wifi_packet_mod::WifiTrceBuffer>,
     // pub store_datas:                AsyncMutex<mcu_store_mod::DataStore>,
     // pub rand_datas:                 AsyncMutex<plotter_mod::ChartRandDatas>,
 }
@@ -51,14 +53,14 @@ pub fn run() {
         wsfdcan_manager:            AsyncMutex::new(wsfdcan::WSFdCanManager::new(20, 20)),
         vehicle_data:               AsyncMutex::new(data::vehicle::VehicleDatas::new(6000)),
         matlab_engine:              SyncMutex ::new(matlab_mod::MatlabEngine::new()),
+        wifi_manager:               AsyncMutex::new(wifi::WifiAsyncManager::new()),
+        wifi_tcp_receive_buffer:    AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_TCP_PACKET_MAX_SIZE)),
+        wifi_tcp_transmit_buffer:   AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_TCP_PACKET_MAX_SIZE)),
+        wifi_udp_receive_buffer:    AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_UDP_PACKET_MAX_SIZE)),
+        wifi_udp_transmit_buffer:   AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_UDP_PACKET_MAX_SIZE)),
 
         // uart_receive_buffer:        AsyncMutex::new(uart_packet_mod::UartTransceiveBuffer::new(10)),
         // uart_transmit_buffer:       AsyncMutex::new(uart_packet_mod::UartTransceiveBuffer::new(10)),
-        // wifi_manager:               AsyncMutex::new(wifi_mod::WifiAsyncManager::new()),
-        // wifi_tcp_receive_buffer:    AsyncMutex::new(wifi_packet_mod::WifiTrceBuffer::new(10, wifi_packet_mod::WIFI_TCP_PACKET_MAX_SIZE)),
-        // wifi_tcp_transmit_buffer:   AsyncMutex::new(wifi_packet_mod::WifiTrceBuffer::new(10, wifi_packet_mod::WIFI_TCP_PACKET_MAX_SIZE)),
-        // wifi_udp_receive_buffer:    AsyncMutex::new(wifi_packet_mod::WifiTrceBuffer::new(10, wifi_packet_mod::WIFI_UDP_PACKET_MAX_SIZE)),
-        // wifi_udp_transmit_buffer:   AsyncMutex::new(wifi_packet_mod::WifiTrceBuffer::new(10, wifi_packet_mod::WIFI_UDP_PACKET_MAX_SIZE)),
         // store_datas:                AsyncMutex::new(mcu_store_mod::DataStore::new(100)),
         // rand_datas:                 AsyncMutex::new(plotter_mod::ChartRandDatas::new_rand("temp", "disp", 100)),
     };
@@ -78,12 +80,18 @@ pub fn run() {
             wsfdcan::wsfdcan_close,
             wsfdcan::wsfdcan_send,
             wsfdcan::wsfdcan_reset_data,
+            wifi::wifi_start,
+            wifi::wifi_stop,
+            wifi::wifi_check_open,
+            wifi::wifi_transmit,
+            matlab_mod::matlab_available,
+            matlab_mod::matlab_check_open,
+            matlab_mod::matlab_connect,
+            matlab_mod::matlab_disconnect,
             // tauri_test_mod::mytest,
             // mcu_control_mod::cmd_send_spd_stop,
             // mcu_control_mod::cmd_send_spd_once,
             // mcu_control_mod::cmd_send_spd_start,
-            // wifi_mod::cmd_wifi_start,
-            // wifi_mod::cmd_wifi_transmie,
             // map_mod::map_load,
             // map_mod::map_save,
             // plotter_mod::chart_generate,

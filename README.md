@@ -1,54 +1,65 @@
-# React + TypeScript + Vite
+# AGO
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Tauri 2 + React + TypeScript + Vite 桌面應用程式。
 
-Currently, two official plugins are available:
+- 前端：`src/`（React 19、Tailwind CSS、ECharts）
+- 後端：`src-tauri/`（Rust，Serial Port / CAN FD 通訊）
+- CAN FD 驅動：`src-tauri/src/c/`（`ControlCANFDx64.dll` / `.lib`，僅支援 Windows x64）
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## 從頭開始安裝
 
-## Expanding the ESLint configuration
+### 1. 安裝系統工具（只需一次）
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+| 工具 | 說明 |
+|---|---|
+| [Git](https://git-scm.com/) | 取得原始碼 |
+| [Node.js](https://nodejs.org/) | 建議 LTS（v22 以上） |
+| [pnpm](https://pnpm.io/) | 裝好 Node.js 後執行 `npm install -g pnpm` |
+| [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) | 安裝時勾選「使用 C++ 的桌面開發」（Rust MSVC 連結器需要） |
+| [Rust](https://rustup.rs/) | 執行 rustup 安裝程式，使用預設的 `stable-x86_64-pc-windows-msvc` |
+| WebView2 Runtime | Windows 10/11 通常已內建，若沒有請到 [Microsoft 官網](https://developer.microsoft.com/microsoft-edge/webview2/) 下載 |
 
-```js
-export default tseslint.config({
-  extends: [
-    // Remove ...tseslint.configs.recommended and replace with this
-    ...tseslint.configs.recommendedTypeChecked,
-    // Alternatively, use this for stricter rules
-    ...tseslint.configs.strictTypeChecked,
-    // Optionally, add this for stylistic rules
-    ...tseslint.configs.stylisticTypeChecked,
-  ],
-  languageOptions: {
-    // other options...
-    parserOptions: {
-      project: ['./tsconfig.node.json', './tsconfig.app.json'],
-      tsconfigRootDir: import.meta.dirname,
-    },
-  },
-})
+詳細需求可參考 [Tauri 官方前置需求](https://v2.tauri.app/start/prerequisites/)。
+
+安裝完成後，開新的終端機確認版本：
+
+```bash
+node -v
+pnpm -v
+rustc -V
+cargo -V
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+### 2. 取得原始碼
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default tseslint.config({
-  plugins: {
-    // Add the react-x and react-dom plugins
-    'react-x': reactX,
-    'react-dom': reactDom,
-  },
-  rules: {
-    // other rules...
-    // Enable its recommended typescript rules
-    ...reactX.configs['recommended-typescript'].rules,
-    ...reactDom.configs.recommended.rules,
-  },
-})
+```bash
+git clone <repo-url> AGO
+cd AGO
 ```
+
+### 3. 安裝前端套件
+
+```bash
+pnpm install
+```
+
+> 本專案使用 pnpm（`tauri.conf.json` 會呼叫 `pnpm run dev` / `pnpm run build`），請不要混用 npm。
+>
+> Rust 套件不需手動安裝，第一次執行 `pnpm tauri dev` 時 Cargo 會自動下載並編譯（第一次會比較久）。
+
+### 4. 啟動程式（開發模式）
+
+```bash
+pnpm tauri dev
+```
+
+這個指令會自動啟動 Vite（`http://localhost:5173`）並開啟 Tauri 視窗，修改前端程式碼會即時更新，修改 Rust 程式碼則會自動重新編譯。
+
+## 其他指令
+
+| 指令 | 用途 |
+|---|---|
+| `pnpm dev` | 只啟動前端，用瀏覽器開 `http://localhost:5173`（無法呼叫 Rust 後端功能） |
+| `pnpm build` | 型別檢查並建置前端到 `dist/` |
+| `pnpm lint` | 執行 ESLint |
+| `pnpm tauri build` | 打包成安裝檔，輸出在 `src-tauri/target/release/bundle/` |

@@ -1,20 +1,19 @@
 import { useEffect, useState, type FC } from 'react';
-import { Header } from './Header';
 import { Slider } from '../ui/slider';
 import { Label } from '../ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { RotateCcw, Settings, Square, Target } from 'lucide-react';
-import { Button } from '../ui/button';
+import { ActionButton } from '../ui/button';
 import { buildRobotCommand, u8ArrayToBool } from '@/utils';
 import { ArmCmdB1, ArmCmdB2 } from '@/types';
 import { ReadyState } from 'react-use-websocket';
 import { sendCMD } from '../Controller';
 import {
-  useVehicleLogs, useVehicleStatus, type WebAndSerialProps,
+  useVehicleLogs,
 } from '@/hooks'
+import type { WebAndSerialProps } from '@/types';
 
 const Robotic: FC<WebAndSerialProps> = ({ sendMessage, lastMessage, readyState, CANPortConfig, setCANPortConfig }) => {
-  const { getConnectionStatus } = useVehicleStatus();
   // const { logs, addLog, clearLogs } = useVehicleLogs();
   const { addLog } = useVehicleLogs();
   const [isMoving, setIsMoving] = useState(false);
@@ -172,14 +171,12 @@ const Robotic: FC<WebAndSerialProps> = ({ sendMessage, lastMessage, readyState, 
     }
   }, [lastMessage, addLog]);
 
-  const connectionStatus = getConnectionStatus(readyState);
   const webSktIsDisabled = readyState !== ReadyState.OPEN;
   const canIsDisabled = CANPortConfig.readyState !== ReadyState.OPEN;
   const disabled = webSktIsDisabled || canIsDisabled;
 
   return (
     <div className='max-w-4xl  mx-auto p-6 space-y-6'>
-      <Header connectionStatus={connectionStatus} />
       <div className='grid grid-cols-1 md:grid-cols-2 gap-6'>
         <Card className='lg:col-span-2'>
           <CardHeader>
@@ -211,31 +208,32 @@ const Robotic: FC<WebAndSerialProps> = ({ sendMessage, lastMessage, readyState, 
             <div className='space-y-4'>
               <div className='mt-6 space-y-4'>
                 <div className='grid grid-cols-2 gap-3'>
-                  <Button
+                  <ActionButton
+                    color='blue'
+                    className='h-9 px-3'
                     onClick={resetAllJoints}
-                    variant='outline'
                     disabled={disabled || isMoving}
                   >
                     <RotateCcw /> 歸零
-                  </Button>
-                  <Button onClick={emergencyStop} variant='destructive' disabled={disabled}>
+                  </ActionButton>
+                  <ActionButton color='red' className='h-9 px-3' onClick={emergencyStop} disabled={disabled}>
                     <Square /> 緊急停止
-                  </Button>
+                  </ActionButton>
                 </div>
 
                 <div className='space-y-2'>
                   <Label>預設位置</Label>
                   <div className='space-y-2'>
                     {savedPositions.map((pos, i) => (
-                      <Button
+                      <ActionButton
                         key={i}
+                        color='gray'
                         onClick={() => loadPosition(pos)}
-                        variant='outline'
                         disabled={disabled || isMoving}
-                        className='w-full justify-start'
+                        className='h-9 w-full justify-start px-3'
                       >
                         <Target className='mr-2' /> {pos.name}
-                      </Button>
+                      </ActionButton>
                     ))}
                   </div>
                 </div>

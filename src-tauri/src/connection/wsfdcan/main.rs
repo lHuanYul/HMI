@@ -18,6 +18,7 @@ use std::{
 use log::{error, info, trace};
 use tauri::{AppHandle, Manager, Emitter};
 use crate::{
+    connection::{emit_connection_status, ConnectionStatus},
     models::{
         data::vehicle::{MotorSide, RpmType, IdqType},
     },
@@ -275,12 +276,18 @@ impl WSFdCanManager
         let rx_channel = self.channel;
         thread::spawn(move || {
             info!("Rx Thread started");
+            // 是否已通知前端連線中斷，避免每次錯誤都重複發送
+            let mut lost_reported = false;
             while !shutdown_read.load(Ordering::Relaxed)
             {
                 // 呼叫我們剛剛改寫的 receive 靜態方法
                 match Self::receive(rx_channel)
                 {
                     Ok(msg) if !msg.is_empty() => {
+                        if lost_reported {
+                            lost_reported = false;
+                            emit_connection_status(&app_rx, "serial", ConnectionStatus::Connected);
+                        }
                         let mut frontend_msgs = Vec::with_capacity(msg.len());
                         
                         // 存入後端的 rx_buffer
@@ -313,6 +320,10 @@ impl WSFdCanManager
                     } // 沒收到新資料，直接忽略
                     Err(e) => {
                         error!("Rx Thread encountered an error: {}", e);
+                        if !lost_reported {
+                            lost_reported = true;
+                            emit_connection_status(&app_rx, "serial", ConnectionStatus::Lost);
+                        }
                         thread::sleep(Duration::from_millis(10));
                     }
                 }

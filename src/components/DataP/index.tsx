@@ -7,6 +7,7 @@ import { DATA_REQUEST_COMMANDS, parseReceivedData, uint8ArrayToHex } from '@/uti
 
 import type { DataReceiveStore, DataStatisticsStore } from '@/types/DataStatsStore';
 import { BatteryIcon } from './battery';
+import { ActionButton } from '../ui/button';
 
 interface DataReceiveProps extends WebSocketHook {
   dataReceive: DataReceiveStore;
@@ -31,7 +32,7 @@ const DataReceive: FC<DataReceiveProps> = ({ sendMessage, lastMessage, readyStat
     getOverallPerformance
   } = dataStatistics;
 
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const requestIndexRef = useRef(0);
 
   // 自動數據請求的 useEffect
@@ -218,12 +219,13 @@ const DataReceive: FC<DataReceiveProps> = ({ sendMessage, lastMessage, readyStat
               <h3 className='text-lg font-medium text-red-800'>
                 錯誤數據記錄 ({errorData.length})
               </h3>
-              <button
+              <ActionButton
+                color='red'
                 onClick={clearErrorData}
-                className='text-sm text-red-600 hover:text-red-700 underline'
+                className='h-8 px-2 text-sm'
               >
                 清除錯誤記錄
-              </button>
+              </ActionButton>
             </div>
             <div className='space-y-2 max-h-40 overflow-y-auto'>
               {errorData.slice(0, 10).map((error) => (

@@ -1,6 +1,6 @@
 import { type FC } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
-import { Button } from '../ui/button';
+import { ActionButton } from '../ui/button';
 import { Badge } from '../ui/badge';
 import {
   BarChart,
@@ -103,15 +103,14 @@ export const DataStatisticsPanel: FC<DataStatisticsPanelProps> = ({
               <BarChart className='w-5 h-5' />
               數據統計概覽
             </span>
-            <Button
-              variant='outline'
-              size='sm'
+            <ActionButton
+              color='orange'
               onClick={onReset}
-              className='text-orange-600 hover:text-orange-700'
+              className='h-8 px-2 text-sm'
             >
               <RotateCcw className='w-4 h-4 mr-1' />
               重置
-            </Button>
+            </ActionButton>
           </CardTitle>
         </CardHeader>
         <CardContent>

@@ -1,8 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { ActionButton } from "@/components/ui/button";
+import { useConnectionStatuses } from "@/hooks/useConnectionStatus";
+import { appendCanLog, clearCanLog, useCanLog } from "@/hooks/useCanLog";
 import { InputN } from "@/components/ui/input";
+import { HexBytesInput } from "@/components/ui/hex-input";
 import {
   Select,
   SelectContent,
@@ -11,159 +13,206 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+const COMMAND_OPTIONS = [
+  { id:"140", value: "FF 00" },
+  { id:"140", value: "FF 01" },
+  { id:"140", value: "02 00 41 F0 00 00" },
+  { id:"140", value: "02 00 42 8C 00 00" },
+];
+
+/** datas 輸入框的格數（位元組數） */
+const DATA_BYTES = 8;
+/** 輸入列數 */
+const ROW_COUNT = 4;
+/** 下拉選單中「自訂」項目的值（Radix Select 的值不能是空字串） */
+const CUSTOM_VALUE = "__custom__";
+
+interface CanRow {
+  id: string;
+  bytes: string[];
+}
+
+/** "02 00 41" → ["02", "00", "41", "", "", "", "", ""] */
+const toBytes = (text: string) => {
+  const parts = text.trim().split(/\s+/).filter(Boolean).slice(0, DATA_BYTES);
+  return [...parts, ...Array(DATA_BYTES - parts.length).fill("")];
+};
+/** 只取有填的格子，單一字元補 0（F → 0F），以空白連接 */
+const fromBytes = (bytes: string[]) =>
+  bytes.filter((b) => b !== "").map((b) => b.padStart(2, "0")).join(" ");
+
+/**
+ * CAN 頁：送出指令、收發紀錄、RST、CSV
+ * 裝置的 Conn / Disc 在「連接」頁（fdcanConnect.tsx）
+ */
 const FdCANConsole = () =>
 {
-  const COMMAND_OPTIONS = [
-    { id:"140", value: "FF 00" },
-    { id:"140", value: "FF 01" },
-    { id:"140", value: "02 00 41 F0 00 00" },
-    { id:"140", value: "02 00 42 8C 00 00" },
-  ];
-
-  const [isOpen, setIsOpen] = useState(false);
-  // response：後端命令回傳訊息
-  // backend command response message
-  const [response, setResponse] = useState(
-    () => sessionStorage.getItem("OCResponse") || ""
+  // 裝置未開啟時不可送出
+  const isOpen = useConnectionStatuses().serial !== "disconnected";
+  // 收發紀錄存在全域（useCanLog），與「連接」頁共用
+  const response = useCanLog();
+  // 輸入列：每列一組 ID + Datas（每格一個位元組，格子可以留空）
+  // 第一列預設帶入第一個常用指令，其餘空白
+  const [rows, setRows] = useState<CanRow[]>(() => [
+    { id: COMMAND_OPTIONS[0].id, bytes: toBytes(COMMAND_OPTIONS[0].value) },
+    ...Array.from({ length: ROW_COUNT - 1 }, () => ({ id: "", bytes: toBytes("") })),
+  ]);
+  // 目前選取的列（最後點過的列），下方的指令選擇會套用到這一列
+  const [activeRow, setActiveRow] = useState(0);
+  const activeMsg = fromBytes(rows[activeRow].bytes);
+  const matchedOption = COMMAND_OPTIONS.find(
+    (opt) => opt.value === activeMsg && opt.id === rows[activeRow].id
   );
-  const [input_adr, setInputAdr] = useState<string>(COMMAND_OPTIONS[0].id);
-  const [input_msg, setInputMsg] = useState<string>(COMMAND_OPTIONS[0].value);
 
-  // 將新訊息加到原本的紀錄後面
-  const appendLog = (prevLog: string, newMsg: string) => {
-    const lines = prevLog ? prevLog.split("\n") : [];
-    lines.push(newMsg);
-    // 保留最後 n 行
-    return lines.slice(-100).join("\n");
+  const updateRow = (index: number, patch: Partial<CanRow>) => {
+    setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   };
 
-  const openDevice = async () => {
-    try
-    {
-      const result: any = await invoke("wsfdcan_open");
-      setResponse((prev) => appendLog(prev, `[Sys] ${result}`));
-      setIsOpen(true);
-    }
-    catch (error)
-    {
-      setResponse((prev) => appendLog(prev, `[Sys] ${error}`));
-    }
-  };
-
-  const closeDevice = async () => {
-    try
-    {
-      const result = await invoke("wsfdcan_close");
-      setResponse((prev) => appendLog(prev, `[Sys] ${result}`));
-      setIsOpen(false);
-    }
-    catch (error)
-    {
-      setResponse((prev) => appendLog(prev, `[Sys] ${error}`));
-    }
-  };
+  /** 這一列是否可以送出（id 與 datas 都有填） */
+  const canSendRow = (row: CanRow) => row.id.trim() !== "" && fromBytes(row.bytes) !== "";
 
   const resetData = async () => {
-    const result = await invoke("wsfdcan_reset_data");
-    setResponse((prev) => appendLog(prev, `[Sys] ${result}`));
+    const result = await invoke<string>("wsfdcan_reset_data");
+    appendCanLog(`[Sys] ${result}`);
   }
 
   const exportCSV = async () => {
-    const result = await invoke("wscan_export");
-    setResponse((prev) => appendLog(prev, `[Sys] ${result}`));
+    const result = await invoke<string>("wscan_export");
+    appendCanLog(`[Sys] ${result}`);
   };
 
-  const handleSend = async () => {
+  const sendRow = async (row: CanRow) => {
+    const data = fromBytes(row.bytes);
     try {
       // 呼叫 Rust 後端指令
-      const result = await invoke("wsfdcan_send", { id: input_adr, data: input_msg });
+      const result = await invoke<string>("wsfdcan_send", { id: row.id, data });
       // 將成功訊息顯示在畫面上
-      setResponse((prev) => appendLog(prev, `[TX] ${result}`));
-    } catch(err: any) {
+      appendCanLog(`[TX] ID: ${row.id} | Data: ${data} | ${result}`);
+    } catch(err) {
       // 若後端回傳 Err，捕捉並顯示錯誤訊息
-      setResponse((prev) => appendLog(prev, `[TX] Err: ${err?.message ?? String(err)}`));
+      appendCanLog(`[TX] ID: ${row.id} | Err: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
-  // 設定 Tauri 事件監聽器
-  useEffect(() => {
-    const unlistenPromise = listen<{ id: number; hex_data: string }>(
-      "wsfdcan-response",
-      (event) => {
-        const { id, hex_data } = event.payload;
-        const logMsg = `[RX] ID: ${id.toString(16).toUpperCase().padStart(4, '0')} | Data: ${hex_data}`;
-        setResponse((prev) => appendLog(prev, logMsg));
-      }
-    );
-    // 清理函式
-    return () => {
-      unlistenPromise.then((unlistenFn) => unlistenFn());
-    };
-  }, []);
+  /** 依序送出所有有填的列 */
+  const sendAll = async () => {
+    for (const row of rows.filter(canSendRow)) {
+      await sendRow(row);
+    }
+  };
 
   return (
     <div className="flex flex-col space-y-2 py-2 text-xl own-text-black items-start min-w-[450px]">
       <h2> USB-CAN-FD </h2>
 
-      {/* 下拉選單：選擇埠 / dropdown for selecting port */}
       <div className="flex items-center space-x-2">
-        {/* 根據 isOpen 顯示 Open/Close 按鈕 / toggle Open/Close button based on isOpen */}
-        {isOpen ? (
-          <ActionButton className="w-20 text-lg h-9" color="red" onClick={closeDevice}> Close </ActionButton>
-        ) : (
-          <ActionButton className="w-20 text-lg h-9" color="green" onClick={openDevice}> Open </ActionButton>
-        )}
         <ActionButton className="w-15 text-lg h-9" color="blue" onClick={resetData}> RST </ActionButton>
         <ActionButton className="w-15 text-lg h-9" color="blue" onClick={exportCSV}> CSV </ActionButton>
+        <ActionButton className="w-28 text-lg h-9" color="gray" onClick={clearCanLog}> Clear Logs </ActionButton>
+        {!isOpen && <span className="text-sm own-text-gray-600">裝置未開啟，請先到「連接」頁按 Conn</span>}
       </div>
 
-      <div className="flex items-center space-x-2">
-        {/* 下拉選單：用來快速套用常用指令 */}
-        <Select 
-          value={input_msg} 
-          onValueChange={(val) => {
-            setInputMsg(val);
-            // 如果選了清單內的指令 把ID自動帶入
-            const matchedCmd = COMMAND_OPTIONS.find(opt => opt.value === val);
-            if (matchedCmd) {
-              setInputAdr(matchedCmd.id);
-            }
-          }}
-        >
-          {/* 觸發按鈕 */}
-          <SelectTrigger className="w-70 border-2 own-border-black-gray rounded px-1 text-base">
-            <SelectValue placeholder="請選擇" />
-          </SelectTrigger>
-          
-          {/* 展開內容 */}
-          <SelectContent>
-            {/* 顯示自訂 */}
-            {!COMMAND_OPTIONS.find(opt => opt.value === input_msg) && (
-              <SelectItem value={input_msg}>-- Customize --</SelectItem>
-            )}
-            {/* 渲染指令 */}
-            {COMMAND_OPTIONS.map((opt, index) => (
-              <SelectItem key={index} value={opt.value}>
-                [{opt.id}] {opt.value}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <ActionButton className="w-15 text-lg h-9" onClick={handleSend} disabled={!isOpen}> 送出 </ActionButton>
-      </div>
+      {/* 輸入列表格：# + ID + Datas + Send（各列獨立送出） */}
+      <table className="border-separate border-spacing-x-4 border-spacing-y-2 -ml-4 text-lg">
+        <thead>
+          <tr className="text-left">
+            <th className="font-semibold">#</th>
+            <th className="font-semibold">ID</th>
+            <th className="font-semibold">Datas</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr
+              key={index}
+              // 點到這一列的任何輸入框就設為選取列
+              onFocusCapture={() => setActiveRow(index)}
+            >
+              {/* 選取列以藍色左邊線標示 */}
+              <td
+                className={`pl-2 border-l-4 text-base own-text-gray-600 ${
+                  activeRow === index ? "border-blue-500" : "border-transparent"
+                }`}
+              >
+                {index + 1}
+              </td>
+              <td>
+                <InputN
+                  className="w-14 h-9"
+                  value={row.id}
+                  onChange={(e) => updateRow(index, { id: e.target.value })}
+                />
+              </td>
+              <td>
+                <HexBytesInput value={row.bytes} onChange={(bytes) => updateRow(index, { bytes })} />
+              </td>
+              <td>
+                <ActionButton
+                  className="w-24 text-lg h-9"
+                  onClick={() => sendRow(row)}
+                  disabled={!isOpen || !canSendRow(row)}
+                >
+                  Send
+                </ActionButton>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        {/* 指令選擇：套用到選取列（藍色標示）；Send All 與各列 Send 對齊，依序送出所有有填的列 */}
+        <tfoot>
+          <tr>
+            <td className="pl-2 border-l-4 border-transparent"></td>
+            <td colSpan={2}>
+              <div className="flex items-center gap-2">
+                <span># {activeRow + 1}：</span>
+                <Select
+                  value={matchedOption ? matchedOption.value : CUSTOM_VALUE}
+                  onValueChange={(val) => {
+                    if (val === CUSTOM_VALUE) return;
+                    const matchedCmd = COMMAND_OPTIONS.find(opt => opt.value === val);
+                    // 把指令拆進各格，並自動帶入 ID
+                    updateRow(activeRow, {
+                      bytes: toBytes(val),
+                      ...(matchedCmd ? { id: matchedCmd.id } : {}),
+                    });
+                  }}
+                >
+                  {/* 觸發按鈕 */}
+                  <SelectTrigger className="w-70 border-2 own-border-black-gray rounded px-1 text-base">
+                    <SelectValue placeholder="請選擇" />
+                  </SelectTrigger>
 
-      {/* 文字輸入框：讓你可以微調下拉選單選出來的資料 */}
-      <div className="space-x-2">
-        <label className="text-lg">
-          id:
-          <InputN className="w-12 ml-1 h-9" value={input_adr} onChange={(e) => setInputAdr(e.target.value)}/>
-        </label>
-        <label className="text-lg">
-          datas:
-          <InputN className="w-70 ml-1 h-9" value={input_msg} onChange={(e) => setInputMsg(e.target.value)}/>
-        </label>
-      </div>
-      
+                  {/* 展開內容 */}
+                  <SelectContent>
+                    {/* 顯示自訂 */}
+                    {!matchedOption && (
+                      <SelectItem value={CUSTOM_VALUE}>-- Customize --</SelectItem>
+                    )}
+                    {/* 渲染指令 */}
+                    {COMMAND_OPTIONS.map((opt, index) => (
+                      <SelectItem key={index} value={opt.value}>
+                        [{opt.id}] {opt.value}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </td>
+            <td>
+              <ActionButton
+                className="w-24 text-lg h-9"
+                color="blue"
+                onClick={sendAll}
+                disabled={!isOpen || !rows.some(canSendRow)}
+              >
+                Send All
+              </ActionButton>
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+
       {/* 顯示指令回應訊息 / display command response */}
       <div className="w-4/5">
         <label className="text-lg">收發紀錄：

@@ -1,5 +1,5 @@
 /// <reference types="wicg-file-system-access" />
-import type { VehicleData, MotorData } from "@/types";
+import type { VehicleData } from "@/types";
 
 export class VehicleDataParser
 {

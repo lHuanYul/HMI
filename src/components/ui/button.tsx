@@ -1,8 +1,8 @@
 import * as React from "react"
 import { Slot } from "@radix-ui/react-slot"
 import { cva, type VariantProps } from "class-variance-authority"
-import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils"
+import { useTheme } from "@/hooks/useTheme"
 
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
@@ -56,48 +56,9 @@ function Button({
   )
 }
 
-type ThemeMode = "system" | "light" | "dark";
 const ThemeButton = () => {
-  // 1. 初始化狀態：優先讀取 localStorage，若無則預設為 system
-  const [mode, setMode] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem("theme") as ThemeMode;
-    return saved || "system";
-  });
-
-  // 2. 當 mode 改變時，更新 HTML 標籤與 localStorage
-  useEffect(() => {
-    const root = document.documentElement;
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-
-    // 處理系統模式的函式
-    const applySystemTheme = () => {
-      if (mediaQuery.matches) {
-        root.classList.add("dark");
-      } else {
-        root.classList.remove("dark");
-      }
-    };
-
-    if (mode === "system")
-    {
-      localStorage.removeItem("theme"); // 清除自訂設定，回歸系統
-      applySystemTheme();
-      
-      // 💡 監聽作業系統的深淺色變化 (如果使用者在系統設定裡切換，畫面會即時跟著變)
-      mediaQuery.addEventListener("change", applySystemTheme);
-      return () => mediaQuery.removeEventListener("change", applySystemTheme);
-    }
-    else if (mode === "light")
-    {
-      localStorage.setItem("theme", "light");
-      root.classList.remove("dark");
-    }
-    else if (mode === "dark")
-    {
-      localStorage.setItem("theme", "dark");
-      root.classList.add("dark");
-    }
-  }, [mode]);
+  // 主題狀態由 useTheme 全域共用，標頭與頁面中的按鈕會保持一致
+  const [mode, setMode] = useTheme();
 
   // 點擊按鈕的循環邏輯：系統 -> 亮色 -> 暗色 -> 系統...
   const cycleMode = () =>
@@ -111,13 +72,13 @@ const ThemeButton = () => {
   const getModeStyle = () => {
     switch (mode) {
       case "light":
-        return "bg-black"; // 亮色模式：純黑圓形
-      case "system":
-        return "bg-white"; // 系統模式：純白圓形
+        return "bg-white"; // 亮色模式：純白圓形
       case "dark":
+        return "bg-black"; // 暗色模式：純黑圓形
+      case "system":
       default:
-        // 暗色模式：利用漸層做出「左黑右白」的各半效果
-        return "bg-[linear-gradient(135deg,#fff_50%,#000_50%)]"; 
+        // 系統模式：利用漸層做出「左白右黑」的各半效果
+        return "bg-[linear-gradient(135deg,#fff_50%,#000_50%)]";
     }
   };
 
@@ -133,42 +94,42 @@ const ThemeButton = () => {
   );
 };
 
-interface ActionButtonProps {
-  onClick: () => void;
-  className?: string;
-  color?: "green" | "red" | "blue" | "gray";
-  disabled?: boolean;
-  children: React.ReactNode;
-}
-const ActionButton = ({ 
-  onClick,
+type ActionButtonColor = "green" | "red" | "blue" | "gray" | "purple" | "orange";
+type ActionButtonProps = React.ComponentProps<"button"> & {
+  color?: ActionButtonColor;
+};
+const ActionButton = ({
   className = "",
   color = "green",
-  disabled = false,
-  children
+  type = "button",
+  children,
+  ...props
 }: ActionButtonProps) => {
   // 基礎樣式
   const baseStyle = [
-    // 基本外觀與動畫
+    // 基本外觀與動畫（內含圖示時置中排列）
+    "inline-flex items-center justify-center gap-1",
     "border-2 rounded px-1 transition-colors",
     // 禁用狀態 (Disabled) 的樣式
     "disabled:opacity-50 disabled:cursor-not-allowed",
     "disabled:border-gray-400 disabled:text-gray-400"
   ].join(" ");
 
-  const colorVariants = {
-    green: "border-green-500 text-green-500 hover:bg-green-50",
-    red:   "border-red-500 text-red-500 hover:bg-red-50",
-    blue:  "border-blue-500 text-blue-500 hover:bg-blue-50",
-    gray:  "border-gray-500 text-gray-500 hover:bg-gray-100",
+  const colorVariants: Record<ActionButtonColor, string> = {
+    green:  "border-green-500 text-green-500 hover:bg-green-50",
+    red:    "border-red-500 text-red-500 hover:bg-red-50",
+    blue:   "border-blue-500 text-blue-500 hover:bg-blue-50",
+    gray:   "border-gray-500 text-gray-500 hover:bg-gray-100",
+    purple: "border-purple-500 text-purple-500 hover:bg-purple-50",
+    orange: "border-orange-500 text-orange-500 hover:bg-orange-50",
   };
   const colorStyle = colorVariants[color] || colorVariants.green;
 
   return (
     <button
+      type={type}
       className={`${baseStyle} ${colorStyle} ${className}`}
-      onClick={onClick}
-      disabled={disabled}
+      {...props}
     >
       {children}
     </button>

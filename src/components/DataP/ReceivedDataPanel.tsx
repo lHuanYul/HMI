@@ -1,6 +1,6 @@
 import { type FC } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
-import { Button } from '../ui/button';
+import { ActionButton } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Database, Trash2, Activity } from 'lucide-react';
 import type { ReceivedData } from '@/types';
@@ -66,15 +66,14 @@ export const ReceivedDataPanel: FC<ReceivedDataPanelProps> = ({
               接收數據日誌 ({receivedData.length})
             </span>
             {receivedData.length > 0 && (
-              <Button
-                variant='outline'
-                size='sm'
+              <ActionButton
+                color='red'
                 onClick={onClearData}
-                className='text-red-600 hover:text-red-700'
+                className='h-8 px-2 text-sm'
               >
                 <Trash2 className='w-4 h-4 mr-1' />
                 清除
-              </Button>
+              </ActionButton>
             )}
           </CardTitle>
         </CardHeader>

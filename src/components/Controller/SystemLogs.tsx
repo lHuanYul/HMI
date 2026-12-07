@@ -1,6 +1,6 @@
 import { type FC } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
-import { Button } from '../ui/button';
+import { ActionButton } from '../ui/button';
 import { Activity, Trash2 } from 'lucide-react';
 import type { LogEntry } from '@/types';
 
@@ -19,15 +19,14 @@ export const SystemLogs: FC<SystemLogsProps> = ({ logs, onClearLogs }) => {
             系統日誌
           </span>
           {logs.length > 0 && (
-            <Button
-              variant='outline'
-              size='sm'
+            <ActionButton
+              color='red'
               onClick={onClearLogs}
-              className='text-red-600 hover:text-red-700'
+              className='h-8 px-2 text-sm'
             >
               <Trash2 className='w-4 h-4 mr-1' />
               清除
-            </Button>
+            </ActionButton>
           )}
         </CardTitle>
       </CardHeader>

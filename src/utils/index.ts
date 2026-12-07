@@ -22,7 +22,7 @@ function formatTimestamp(): string {
 }
 
 // 檢查數據是否為錯誤訊息
-function isErrorMessage(cmd0: number, rawValue: number): boolean {
+function isErrorMessage(_cmd0: number, rawValue: number): boolean {
   // // 檢查是否為錯誤命令
   // if (cmd0 === CMD_B0_ERROR) {
   //   return true;
@@ -141,6 +141,7 @@ function parseReceivedData(buffer: ArrayBuffer): ReceivedData {
     parsedValue,
     rawHex,
     isError,
+    description,
     // errorCode,
   };
 }
