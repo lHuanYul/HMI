@@ -7,8 +7,8 @@ fn main() {
 
     // 取得當前 src-tauri 的目錄路徑
     let dir = env::var("CARGO_MANIFEST_DIR").unwrap();
-    // 指向我們剛剛建立的 lib 資料夾 (請確保有在 src-tauri 下建立 lib 資料夾並放入 .lib 檔)
-    let lib_path = PathBuf::from(&dir).join("src/c/lib");
+    // ZLG ControlCANFD 函式庫放在 wsfdcan 模組底下的 c/ 資料夾
+    let lib_path = PathBuf::from(&dir).join("src/connection/wsfdcan/c/lib");
 
     // 告訴 Rust 編譯器去哪裡尋找 .lib 檔案
     println!("cargo:rustc-link-search=native={}", lib_path.display());
@@ -17,11 +17,11 @@ fn main() {
     println!("cargo:rustc-link-lib=static=ControlCANFDx64");
     
     // 設定當這些檔案有變動時，才重新觸發 build.rs 編譯，節省編譯時間
-    println!("cargo:rerun-if-changed=src/c/lib/ControlCANFDx64.lib");
-    println!("cargo:rerun-if-changed=src/c/inc/ControlCANFDx64.h");
+    println!("cargo:rerun-if-changed=src/connection/wsfdcan/c/lib/ControlCANFDx64.lib");
+    println!("cargo:rerun-if-changed=src/connection/wsfdcan/c/inc/ControlCANFDx64.h");
 
     // 指定 DLL 來源路徑
-    let dll_src = PathBuf::from(&dir).join("src/c/bin/ControlCANFDx64.dll");
+    let dll_src = PathBuf::from(&dir).join("src/connection/wsfdcan/c/bin/ControlCANFDx64.dll");
     
     // 讓腳本監聽這個 DLL，如果有更新就會重新打包
     println!("cargo:rerun-if-changed={}", dll_src.display());

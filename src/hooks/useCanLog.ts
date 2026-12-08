@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 /** 收發紀錄最多保留的行數 */
 const MAX_LINES = 100;
 
-// 全域共用的 CAN 收發紀錄：「連接」頁（Open/Close）與「CAN」頁共用，
+// 全域共用的 CAN 收發紀錄：連線卡片（Conn/Disc）與 CAN 指令區共用，
 // 切換頁面不會遺失，且不在 CAN 頁時也會持續記錄收到的訊框
 let lines: string[] = [];
 let snapshot = '';

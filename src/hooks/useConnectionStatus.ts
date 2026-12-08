@@ -11,12 +11,13 @@ import { listen } from '@tauri-apps/api/event';
 export type ConnectionStatus = 'connected' | 'disconnected' | 'lost';
 
 /** 有連線狀態的導覽列分頁（對應 route key） */
-export type ConnectionName = 'serial' | 'wifi' | 'ui';
+export type ConnectionName = 'serial' | 'wifi' | 'matlab' | 'ui';
 
 // 全域共用的連線狀態：導覽列與各頁面讀寫同一份，切換頁面也不會遺失
 let statuses: Record<ConnectionName, ConnectionStatus> = {
   serial: 'disconnected',
   wifi: 'disconnected',
+  matlab: 'disconnected',
   ui: 'disconnected',
 };
 const listeners = new Set<() => void>();
@@ -48,6 +49,7 @@ listen<{ name: ConnectionName; status: ConnectionStatus }>('connection-status', 
 // （wifi 圓點由 App.tsx 依 WebSocket 狀態設定，不需查詢）
 const initialChecks: [ConnectionName, string][] = [
   ['serial', 'wsfdcan_check_open'],
+  ['matlab', 'matlab_check_open'],
 ];
 for (const [name, command] of initialChecks) {
   invoke<boolean>(command)

@@ -22,6 +22,9 @@ import {
   SelectValue,
 } from '../ui/select';
 import { MapCmdB2, type MapCmdB2Type } from '@/types';
+import { createLogger } from '@/utils/logger';
+
+const logger = createLogger('Rfid');
 
 type Props = {
   open: boolean;
@@ -74,7 +77,7 @@ const Rfid: FC<Props> = ({ open, setOpen, uid, sendMapCommand }) => {
         sendMapCommand(b2);
       }
     } catch {
-      console.warn('無法解析', STORAGE_KEY);
+      logger.warn('無法解析 localStorage:', STORAGE_KEY);
     }
   }, []);
 
@@ -94,11 +97,10 @@ const Rfid: FC<Props> = ({ open, setOpen, uid, sendMapCommand }) => {
       savedList.push(form);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(savedList));
     } catch {
-      console.warn('localStorage寫入失敗');
+      logger.warn('localStorage 寫入失敗:', STORAGE_KEY);
     }
-    console.log('Save 點了，表單值：', { ...form });
     const b2 = motionToMapB2[form.motion];
-    console.log('對應的 MapCmdB2 值：', b2);
+    logger.debug('Save:', { ...form }, 'MapCmdB2:', b2);
     sendMapCommand(b2);
   };
 

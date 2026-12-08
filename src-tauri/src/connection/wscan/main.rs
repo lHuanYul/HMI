@@ -4,7 +4,8 @@ pub use frame::WSCanFrame;
 use std::{
     collections::VecDeque, io::ErrorKind, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc}, thread, time::Duration
 };
-use log::{error, info, trace};
+use log::{debug, error, info, trace};
+use crate::{log_err, log_ok};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Emitter};
 use crate::{
@@ -354,13 +355,8 @@ pub async fn wscan_open(app: AppHandle, port_name: String) -> Result<String, Str
     if clean_port_name.starts_with("COM") && !clean_port_name.starts_with("\\\\.\\") {
         clean_port_name = format!("\\\\.\\{}", clean_port_name);
     }
-    state.open(app.clone(), &clean_port_name, 2_000_000).map_err(|e| {
-        error!("{}", e);
-        e
-    })?;
-    let _msg = format!("Open port succeed: {}", clean_port_name);
-    info!("{}", _msg);
-    Ok(_msg)
+    state.open(app.clone(), &clean_port_name, 2_000_000).inspect_err(|e| error!("{e}"))?;
+    log_ok!("Open port succeed: {}", clean_port_name)
 }
 
 /// Tauri 指令：關閉序列埠<br>
@@ -370,13 +366,8 @@ pub async fn wscan_close(app: AppHandle) -> Result<String, String>
 {
     let global_state = app.state::<GlobalState>();
     let mut state = global_state.wscan_manager.lock().await;
-    state.close().map_err(|e| {
-        error!("{}", e);
-        e
-    })?;
-    let message = "Close port succeed".into();
-    info!("{}", message);
-    Ok(message)
+    state.close().inspect_err(|e| error!("{e}"))?;
+    log_ok!("Close port succeed")
 }
 
 /// Tauri 指令：將馬達資料匯出成 CSV<br>
@@ -396,24 +387,14 @@ pub async fn wscan_export(app: AppHandle) -> Result<String, String>
     // 安全機制：確保前置資料夾 (__data_gen) 存在，如果不存在就自動建立
     if let Some(parent) = std::path::Path::new(file_path).parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
-            let err_msg = format!("建立資料夾失敗: {}", e);
-            error!("{}", err_msg);
-            return Err(err_msg);
+            return log_err!("建立資料夾失敗: {}", e);
         }
     }
 
     // 呼叫你在 vehicle.rs 寫好的匯出函數
     match vd.export_to_csv(file_path) {
-        Ok(_) => {
-            let msg = format!("資料成功匯出至: {}", file_path);
-            info!("{}", msg);
-            Ok(msg)
-        }
-        Err(e) => {
-            let err_msg = format!("匯出 CSV 失敗: {}", e);
-            error!("{}", err_msg);
-            Err(err_msg)
-        }
+        Ok(_) => log_ok!("資料成功匯出至: {}", file_path),
+        Err(e) => log_err!("匯出 CSV 失敗: {}", e),
     }
 }
 
@@ -423,9 +404,7 @@ pub async fn wscan_send(app: AppHandle, id: String, data: String) -> Result<Stri
     let global_state = app.state::<GlobalState>();
     let mut state = global_state.wscan_manager.lock().await;
 
-    state.send(id, data).map_err(|e| {
-        error!("{}", e);
-        e.clone()
-    })?;
+    state.send(id, data).inspect_err(|e| error!("{e}"))?;
+    debug!("Frame sent successfully");
     Ok("Frame sent successfully".into())
 }

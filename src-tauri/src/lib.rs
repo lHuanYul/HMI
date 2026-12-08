@@ -16,11 +16,13 @@ use crate::connection::{wscan, wsfdcan, wifi};
 //     uart_packet_mod,
 // };
 
-/// Set const
+/// 本程式的 log 等級：開發版 Debug，正式版 Info
+/// 需要看每一筆 CAN 封包時改成 LevelFilter::Trace
 /// ```
 /// LevelFilter::{Trace, Debug, Info, Warn, Error, Off}
 /// ```
-pub const DEFAULT_LOG_LEVEL: LevelFilter = LevelFilter::Trace;
+pub const DEFAULT_LOG_LEVEL: LevelFilter =
+    if cfg!(debug_assertions) { LevelFilter::Debug } else { LevelFilter::Info };
 pub const ROOT_GEN_FILES_FOLDER: &str = "generate";
 pub const BASE_GEN_FILES_FOLDER: &str = "base";
 pub const MAP_GEN_FILES_FOLDER: &str = "map";

@@ -9,6 +9,9 @@ function concatUint8Arrays(...arrays: Uint8Array[]): Uint8Array {
   return result;
 }
 import { type CmdB0Type, type CmdB1Type, type ReceivedData, CmdB0, CmdB1 } from '@/types';
+import { createLogger } from '@/utils/logger';
+
+const logger = createLogger('Parser');
 
 // 預定義的數據請求命令
 
@@ -66,8 +69,7 @@ function parseReceivedData(buffer: ArrayBuffer): ReceivedData {
   const u8Array = new Uint8Array(buffer);
 
   if (u8Array.length < 6) {
-    console.warn('收到的數據長度不足:', u8Array.length);
-    throw new Error(`Received data is too short: ${u8Array.length} bytes`);
+        throw new Error(`Received data is too short: ${u8Array.length} bytes`);
   }
 
   const cmd0 = u8Array[0];
@@ -96,7 +98,7 @@ function parseReceivedData(buffer: ArrayBuffer): ReceivedData {
   // }
   // 檢查數據有效性
   if (!isError && !isValidData(cmd0, cmd1, rawValue)) {
-    console.warn('⚠️ 數據值超出合理範圍，標記為錯誤:', {
+    logger.warn('數據值超出合理範圍:', {
       cmd0: cmd0.toString(16),
       cmd1: cmd1.toString(16),
       rawValue,

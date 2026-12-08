@@ -1,5 +1,4 @@
 use std::{time::Duration};
-use log::{info};
 use serialport::{available_ports, SerialPortInfo, SerialPort};
 
 pub struct SerialPortManager
@@ -38,7 +37,6 @@ impl SerialPortManager
             .open()
             .map_err(|e| format!("Port open failed: {}", e))?;
         self.handle = Some(port);
-        info!("Serial Port opened: {}", port_name);
         Ok(())
     }
 
@@ -46,7 +44,6 @@ impl SerialPortManager
     /// Closes the currently opened serial port
     pub fn close(&mut self) -> Result<(), String> {
         self.handle = None;
-        info!("Serial Port closed");
         Ok(())
     }
 

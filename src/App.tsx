@@ -16,7 +16,6 @@ function App() {
   const useWebSocket = (typeof _useWebSocket === 'function') 
   ? _useWebSocket 
   : (_useWebSocket as any).default;
-  console.log("Debug useWebSocket:", useWebSocket);
 
   // WebSocket 網址由使用者在「連接」頁輸入 IP 後按「連線」才設定；null 表示不連線
   const [wsUrl, setWsUrl] = useState<string | null>(null);

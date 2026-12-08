@@ -7,6 +7,7 @@ import {
   setConnectionStatus, useConnectionStatuses, type ConnectionStatus,
 } from "@/hooks/useConnectionStatus";
 import { appendCanLog, useLastCanLog } from "@/hooks/useCanLog";
+import { getCanDeviceConfig, useCanDeviceConfig, formatBaud } from "@/hooks/useCanDeviceConfig";
 
 // 狀態標籤：顏色與導覽列圓點一致
 const STATUS_BADGE: Record<ConnectionStatus, { text: string; color: string; icon: LucideIcon }> = {
@@ -17,7 +18,7 @@ const STATUS_BADGE: Record<ConnectionStatus, { text: string; color: string; icon
 
 /**
  * USB-CAN-FD 裝置的連接（Conn）/ 中斷（Disc）
- * 其餘操作（送出指令、收發紀錄、RST、CSV）在「CAN」頁
+ * 放在「CAN」頁上方；裝置設定與送出指令在同頁下方
  */
 const FdCANConnect = () =>
 {
@@ -25,13 +26,14 @@ const FdCANConnect = () =>
   // lost（意外中斷）時裝置仍視為開啟，讓使用者可以按 Disc 關閉
   const isOpen = status !== "disconnected";
   const lastLog = useLastCanLog();
+  const config = useCanDeviceConfig();
   const badge = STATUS_BADGE[status];
   const BadgeIcon = badge.icon;
 
   const openDevice = async () => {
     try
     {
-      const result = await invoke<string>("wsfdcan_open");
+      const result = await invoke<string>("wsfdcan_open", { config: getCanDeviceConfig() });
       appendCanLog(`[Sys] ${result}`);
       setConnectionStatus("serial", "connected");
     }
@@ -59,8 +61,7 @@ const FdCANConnect = () =>
       <CardHeader className="px-4">
         <CardTitle className="flex items-center justify-between text-2xl font-bold user-text-theme-gray-800">
           <span className="flex items-center gap-2">
-            <CircuitBoard className="w-6 h-6" />
-            USB-CAN-FD 連線
+            <CircuitBoard className="w-6 h-6" /> 連線
           </span>
           <Badge className={`${badge.color} text-white px-3 py-1`}>
             <BadgeIcon className="w-4 h-4 mr-1" />
@@ -75,8 +76,13 @@ const FdCANConnect = () =>
           ) : (
             <ActionButton className="w-20 h-9" color="green" onClick={openDevice}>Conn</ActionButton>
           )}
+          {/* 目前的裝置設定，修改在下方「裝置設定」 */}
+          <span className="text-sm own-text-gray-600">
+            #{config.deviceIndex} · CAN{config.channel} · {formatBaud(config.abitBaud)} / {formatBaud(config.dbitBaud)}
+            {config.mode === "listenOnly" && " · 只聽"}
+          </span>
         </div>
-        {/* 最近一筆訊息，完整紀錄在 CAN 頁 */}
+        {/* 最近一筆訊息，完整紀錄在下方收發紀錄 */}
         <span className="text-sm own-text-gray-600 truncate">{lastLog || "尚無紀錄"}</span>
       </CardContent>
     </Card>

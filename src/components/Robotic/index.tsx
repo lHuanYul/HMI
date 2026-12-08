@@ -166,7 +166,6 @@ const Robotic: FC<WebAndSerialProps> = ({ sendMessage, lastMessage, readyState, 
         const u8 = new Uint8Array(buf);
         const flag = u8ArrayToBool(u8);
         addLog(flag ? '指令執行成功' : '指令執行失敗', flag);
-        console.log(flag ? '指令執行成功' : '指令執行失敗', flag);
       });
     }
   }, [lastMessage, addLog]);

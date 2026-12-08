@@ -1,9 +1,9 @@
 use libloading::{Library, Symbol};
 use libc::{c_char, c_double, c_int};
-use log::{debug, error, info};
+use log::{debug, error, info, warn};
 use tauri::{AppHandle, Manager};
 use std::{error::Error, ffi::{c_void, CStr, CString}, path::Path, ptr};
-use crate::{models::directory_mod::{create_file, path_to_string}, GlobalState};
+use crate::{log_err, log_ok, models::directory_mod::{create_file, path_to_string}, GlobalState};
 
 pub const MATLAB_LIBENG_DLL_PATH: &str = "C:/Program Files/MATLAB/R2024b/bin/win64/libeng.dll";
 const MATLAB_LIBMX_DLL_PATH: &str = "C:/Program Files/MATLAB/R2024b/bin/win64/libmx.dll";
@@ -85,7 +85,7 @@ impl MatlabEngine {
         };
         if !Path::new(MATLAB_LIBENG_DLL_PATH).exists() {
             let msg = format!("找不到 MATLAB Engine 動態庫（{}）", MATLAB_LIBENG_DLL_PATH);
-            info!("{}", msg);
+            warn!("{}", msg);
             return Err(msg);
         }
         // 載入引擎庫 libeng.dll
@@ -107,14 +107,12 @@ impl MatlabEngine {
                 engine.eng_get_var = Some(get_var_fn);
             }
             Err(e) => {
-                let msg = format!("載入 libeng.dll 失敗：{}", e);
-                error!("{}", msg);
-                return Err(msg);
+                return log_err!("載入 libeng.dll 失敗：{}", e);
             }
         }
         if !Path::new(MATLAB_LIBMX_DLL_PATH).exists() {
             let msg = format!("找不到 MATLAB MEX 動態庫（{}）", MATLAB_LIBMX_DLL_PATH);
-            info!("{}", msg);
+            warn!("{}", msg);
             return Err(msg);
         }
         // 載入資料庫 libmx.dll
@@ -130,25 +128,20 @@ impl MatlabEngine {
                 engine.mx_get_pr = Some(get_pr_fn);
             }
             Err(e) => {
-                let msg = format!("載入 libmx.dll 失敗：{}", e);
-                error!("{}", msg);
-                return Err(msg);
+                return log_err!("載入 libmx.dll 失敗：{}", e);
             }
         }
         // 初始化引擎
         if let Some(open_fn) = engine.eng_open {
             let eng = unsafe { open_fn(ptr::null()) };
             if eng.is_null() {
-                let msg = "engOpen 回傳 null，MATLAB 啟動失敗".to_string();
-                error!("{}", msg);
-                return Err(msg);
+                return log_err!("engOpen 回傳 null，MATLAB 啟動失敗");
             } else {
                 engine.engine = eng;
                 engine.enabled = true;
                 if let Some(set_vis_fn) = engine.eng_set_visible {
                     unsafe { set_vis_fn(eng, 0); }
                 }
-                info!("成功啟動 MATLAB 引擎");
             }
         }
         *self = engine;
@@ -161,7 +154,6 @@ impl MatlabEngine {
             if let Some(close_fn) = self.eng_close {
                 unsafe { close_fn(self.engine); }
             }
-            info!("MATLAB 引擎已關閉");
         }
         *self = MatlabEngine::new();
     }
@@ -175,9 +167,7 @@ impl MatlabEngine {
         let c_cmd = CString::new(cmd).unwrap();
         let status = unsafe { (self.eng_eval_string.unwrap())(self.engine, c_cmd.as_ptr()) };
         if status != 0 {
-            let msg = format!("MATLAB eval 失敗，status = {}", status);
-            error!("{}", msg);
-            return Err(msg);
+            return log_err!("MATLAB eval 失敗，status = {}", status);
         }
         Ok(())
     }
@@ -191,18 +181,14 @@ impl MatlabEngine {
         let c_name = CString::new(name).unwrap();
         let arr = unsafe { (self.eng_get_var.unwrap())(self.engine, c_name.as_ptr()) };
         if arr.is_null() {
-            let err = format!("找不到變數 `{}`", name);
-            error!("{}", err);
-            return Err(err);
+            return log_err!("找不到變數 `{}`", name);
         }
         let pr = unsafe { (self.mx_get_pr.unwrap())(arr) };
         if pr.is_null() {
-            let err = "mxGetPr 回傳 null".to_string();
-            error!("{}", err);
-            return Err(err);
+            return log_err!("mxGetPr 回傳 null");
         }
         let value = unsafe { *pr };
-        info!("取得 {} = {}", name, value);
+        debug!("取得 {} = {}", name, value);
         Ok(value)
     }
 
@@ -215,16 +201,12 @@ impl MatlabEngine {
         let c_name = CString::new(name).unwrap();
         let arr = unsafe { (self.eng_get_var.unwrap())(self.engine, c_name.as_ptr()) };
         if arr.is_null() {
-            let err = format!("找不到變數 `{}`", name);
-            error!("{}", err);
-            return Err(err);
+            return log_err!("找不到變數 `{}`", name);
         }
         let mut buf = vec![0 as c_char; 1024];
         let status = unsafe { (self.mx_get_string.unwrap())(arr, buf.as_mut_ptr(), buf.len()) };
         if status != 0 {
-            let msg = format!("MATLAB mxGetString 失敗，status = {}", status);
-            error!("{}", msg);
-            return Err(msg);
+            return log_err!("MATLAB mxGetString 失敗，status = {}", status);
         }
         let s = unsafe { CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned();
         Ok(s)
@@ -240,9 +222,7 @@ pub fn run_engine_plot(
     b: f64,
 ) -> Result<String, Box<dyn Error>> {
     //let file_name = format!("chart_{}.png", chrono::Local::now().format("%Y%m%d%H%M%S"));
-    let file_path = create_file(CHARTS_FOLDER_PATH, &format!("matlab.png")).map_err(|e| {
-        error!("{}", e);
-    }).unwrap();
+    let file_path = create_file(CHARTS_FOLDER_PATH, "matlab.png").inspect_err(|e| error!("{e}"))?;
     let file_path_str= path_to_string(file_path)?;
 
     info!("在 MATLAB 裡處理參數 a={}, b={}", a, b);
@@ -305,7 +285,7 @@ pub async fn matlab_connect(app: AppHandle) -> Result<String, String> {
         let global_state = app.state::<GlobalState>();
         let mut eng = global_state.matlab_engine.lock().map_err(|e| e.to_string())?;
         eng.connect()?;
-        Ok("MATLAB 已連接".to_string())
+        log_ok!("MATLAB 已連接")
     })
     .await
     .map_err(|e| e.to_string())?
@@ -316,5 +296,5 @@ pub fn matlab_disconnect(app: AppHandle) -> Result<String, String> {
     let global_state = app.state::<GlobalState>();
     let mut eng = global_state.matlab_engine.lock().map_err(|e| e.to_string())?;
     eng.disconnect();
-    Ok("MATLAB 已中斷".to_string())
+    log_ok!("MATLAB 已中斷")
 }

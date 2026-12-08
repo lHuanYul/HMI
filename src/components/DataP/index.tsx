@@ -8,6 +8,9 @@ import { DATA_REQUEST_COMMANDS, parseReceivedData, uint8ArrayToHex } from '@/uti
 import type { DataReceiveStore, DataStatisticsStore } from '@/types/DataStatsStore';
 import { BatteryIcon } from './battery';
 import { ActionButton } from '../ui/button';
+import { createLogger } from '@/utils/logger';
+
+const logger = createLogger('DataP');
 
 interface DataReceiveProps extends WebSocketHook {
   dataReceive: DataReceiveStore;
@@ -45,7 +48,7 @@ const DataReceive: FC<DataReceiveProps> = ({ sendMessage, lastMessage, readyStat
 
     // 只有在連線狀態為 OPEN 時才啟動自動請求
     if (readyState === ReadyState.OPEN) {
-      console.log('🔄 啟動自動數據請求 (每秒1次)');
+      logger.debug('啟動自動數據請求 (每秒 1 次)');
 
       intervalRef.current = setInterval(() => {
         try {
@@ -53,19 +56,19 @@ const DataReceive: FC<DataReceiveProps> = ({ sendMessage, lastMessage, readyStat
           const requests = DATA_REQUEST_COMMANDS.allMotorData();
           const currentRequest = requests[requestIndexRef.current % requests.length];
 
-          console.log(
-            `📡 發送數據請求 (${(requestIndexRef.current % requests.length) + 1}/4):`,
+          logger.debug(
+            `發送數據請求 (${(requestIndexRef.current % requests.length) + 1}/4):`,
             uint8ArrayToHex(currentRequest),
           );
 
           sendMessage(currentRequest.buffer);
           requestIndexRef.current++;
         } catch (error) {
-          console.error('發送數據請求時發生錯誤:', error);
+          logger.error('發送數據請求失敗:', error);
         }
       }, 1000); // 每秒執行一次
     } else {
-      console.log('⏸️ 連線未建立，暫停自動數據請求');
+      logger.debug('連線未建立，暫停自動數據請求');
     }
 
     // 清理函數
@@ -73,7 +76,7 @@ const DataReceive: FC<DataReceiveProps> = ({ sendMessage, lastMessage, readyStat
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
         intervalRef.current = null;
-        console.log('🛑 停止自動數據請求');
+        logger.debug('停止自動數據請求');
       }
     };
   }, [readyState, sendMessage]);
@@ -119,16 +122,17 @@ const DataReceive: FC<DataReceiveProps> = ({ sendMessage, lastMessage, readyStat
             }
           }
         } catch (error) {
-          console.warn('無法解析字符串數據:', data, error);
+          logger.warn('無法解析字串數據:', data, error);
         }
       }
     } catch (error) {
-      console.warn('處理接收數據時發生錯誤:', error);
+      logger.warn('處理接收數據失敗:', error);
     }
   }, [lastMessage, addReceivedData, updateStatistics]);
 
   // 將接收到的數據輸出到 console
   const logReceivedData = (buffer: ArrayBuffer, parsedData: any) => {
+    if (!logger.isEnabled('debug')) return;
     const rawBytes = new Uint8Array(buffer);
 
     // 根據是否為錯誤使用不同的樣式

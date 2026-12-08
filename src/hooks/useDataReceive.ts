@@ -1,5 +1,8 @@
 import { useState, useCallback } from 'react';
 import { CmdB0, CmdB1, type ReceivedData } from "@/types";
+import { createLogger } from "@/utils/logger";
+
+const logger = createLogger("DataReceive");
 
 export function useDataReceive() {
   const [receivedData, setReceivedData] = useState<ReceivedData[]>([]);
@@ -20,7 +23,7 @@ export function useDataReceive() {
       {
       // 錯誤數據單獨存儲
       setErrorData((prev) => [data, ...prev].slice(0, 20));
-      console.warn('❌ 錯誤數據已排除:', {
+      logger.warn('錯誤數據已排除:', {
         error: data.parsedValue,
         timestamp: data.timestamp,
       });
@@ -48,7 +51,7 @@ export function useDataReceive() {
         }
       }
 
-      console.log('✅ 成功數據已處理:', {
+      logger.debug('數據已處理:', {
         value: data.parsedValue,
         timestamp: data.timestamp,
       });

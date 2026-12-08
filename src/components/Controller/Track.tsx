@@ -15,7 +15,6 @@ const Track: FC<TrackProps> = ({ trackMode, setTrackMode, sendAutoControl }) => 
     setTrackMode('auto');
   };
   // disabled = false;
-  // console.log('disable: ', disabled);
 
   return (
     <div className='bg-white/10 backdrop-blur-md rounded-2xl p-6'>

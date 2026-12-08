@@ -3,6 +3,9 @@ import { WSCan, openSerialPort, closeSerialPort} from '@/hooks'
 import {
   type ReceivedData, type WebCANConsoleProps, type WSCanFrame, type WebCANPortConfig,
 } from '@/types';
+import { createLogger } from '@/utils/logger';
+
+const logger = createLogger('CanWeb');
 
 function hexStringToBytes(str: string): Uint8Array
 {
@@ -61,8 +64,7 @@ const WebCANConsole: FC<WebCANConsoleProps> = ({ CANPortConfig, setCANPortConfig
     {
       setStatus(`已連線 (${CANPortConfig.baudRate} bps)`);
     }
-    console.log("serialPort changed:", CANPortConfig);
-    console.log("isConnected:", isConnected);
+    logger.debug("serialPort changed:", CANPortConfig, "isConnected:", isConnected);
   }, [CANPortConfig.port]);
 
   const FRAME_SIZE = 20;
@@ -83,7 +85,6 @@ const WebCANConsole: FC<WebCANConsoleProps> = ({ CANPortConfig, setCANPortConfig
               ...prev,
               log: prev.log + `RX: ${JSON.stringify(frame)}\n`,
             }));
-            console.log("RXC");
             const view = new DataView(frame.data.buffer, frame.data.byteOffset, frame.dlc);
 
             const data: ReceivedData = {
@@ -100,7 +101,7 @@ const WebCANConsole: FC<WebCANConsoleProps> = ({ CANPortConfig, setCANPortConfig
             setStatus(`讀取錯誤: ${(err as any)?.message ?? String(err)}`);
           },
           onDone: () => {
-            console.log("serialPort readLoop stop");
+            logger.debug("readLoop stopped");
           },
         }
       };

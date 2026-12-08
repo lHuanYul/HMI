@@ -1,7 +1,6 @@
 import { type FC } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Navbar } from './Navbar';
-import { MatlabConnectDialog } from './MatlabConnectDialog';
 
 export const Layout: FC = () => {
   return (
@@ -10,7 +9,6 @@ export const Layout: FC = () => {
       <main>
         <Outlet />
       </main>
-      <MatlabConnectDialog />
     </div>
   );
 };

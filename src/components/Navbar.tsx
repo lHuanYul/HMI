@@ -21,7 +21,7 @@ const STATUS_TEXT: Record<ConnectionStatus, string> = {
 
 // 只有這些分頁顯示連線圓點
 const isConnectionName = (key: string): key is ConnectionName =>
-  key === 'serial' || key === 'wifi' || key === 'ui';
+  key === 'serial' || key === 'wifi' || key === 'matlab' || key === 'ui';
 
 export const Navbar: FC = () => {
   const location = useLocation();
@@ -61,15 +61,18 @@ export const Navbar: FC = () => {
       <div className='max-w-7xl mx-auto px-4'>
         <div className='flex justify-between items-center h-16'>
           {/* Logo/Title */}
-          <Link to='/' className='flex items-center hover:opacity-80 transition-opacity'>
-            <Wifi className='w-8 h-8 text-blue-500 mr-3' />
-            <h1 className='text-2xl font-bold own-text-gray-900'>
-              車輛系統
+          <Link to='/' className='flex items-center min-w-0 mr-4 hover:opacity-80 transition-opacity'>
+            <Wifi className='w-8 h-8 shrink-0 text-blue-500 mr-3' />
+            {/* 視窗變窄時只在「車輛 / 系統」之間換行，最多兩行
+                （用 flex-wrap：JSX 換行不會產生空白，inline-block 之間沒有斷行點） */}
+            <h1 className='flex flex-wrap text-2xl leading-tight font-bold own-text-gray-900'>
+              <span className='whitespace-nowrap'>車輛</span>
+              <span className='whitespace-nowrap'>系統</span>
             </h1>
           </Link>
 
           {/* Navigation Links */}
-          <div className='flex space-x-4'>
+          <div className='flex shrink-0 space-x-4'>
             {navRoutes.map((item) => (
               <Link key={item.key} to={`/${item.key}`}>
                 <Button
@@ -82,7 +85,7 @@ export const Navbar: FC = () => {
               </Link>
             ))}
           </div>
-          <ThemeButton />
+          <div className='shrink-0 ml-4'><ThemeButton /></div>
         </div>
       </div>
     </nav>

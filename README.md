@@ -4,7 +4,7 @@ Tauri 2 + React + TypeScript + Vite 桌面應用程式。
 
 - 前端：`src/`（React 19、Tailwind CSS、ECharts）
 - 後端：`src-tauri/`（Rust，Serial Port / CAN FD 通訊）
-- CAN FD 驅動：`src-tauri/src/c/`（`ControlCANFDx64.dll` / `.lib`，僅支援 Windows x64）
+- CAN FD 驅動：`src-tauri/src/connection/wsfdcan/c/`（`ControlCANFDx64.dll` / `.lib`，僅支援 Windows x64）
 
 ## 從頭開始安裝
 

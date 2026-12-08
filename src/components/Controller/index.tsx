@@ -18,6 +18,9 @@ import {
   WSCan, useVehicleLogs, useVehicleStatus, 
 } from '@/hooks'
 import Rfid from './Rfid';
+import { createLogger } from '@/utils/logger';
+
+const logger = createLogger('Controller');
 
 export async function sendCMD(
   webSktState: ReadyState,
@@ -69,14 +72,13 @@ const Controller: FC<WebAndSerialProps> = ({ sendMessage, lastMessage, readyStat
       data.arrayBuffer().then((buf) => {
         const u8 = new Uint8Array(buf);
         if (u8.length === 6) {
-          console.log('收到 RFID：', u8);
           const last4 = u8.subarray(u8.length - 4);
           const num = new DataView(last4.buffer, last4.byteOffset, last4.byteLength).getUint32(
             0,
             false,
           );
 
-          console.log('解析後的 RFID 值: ', num);
+          logger.debug('RFID raw:', u8, 'value:', num);
           setUid(num);
           setOpen(true);
           return;

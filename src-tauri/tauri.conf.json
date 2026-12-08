@@ -34,7 +34,7 @@
       "icons/icon.ico"
     ],
     "resources": [
-      "src/c/bin/ControlCANFDx64.dll"
+      "src/connection/wsfdcan/c/bin/ControlCANFDx64.dll"
     ]
   }
 }

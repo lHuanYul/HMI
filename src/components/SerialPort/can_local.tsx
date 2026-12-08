@@ -10,6 +10,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { createLogger } from "@/utils/logger";
+
+const logger = createLogger("CanLocal");
 
 const LocalCANConsole = () =>
 {
@@ -64,7 +67,7 @@ const LocalCANConsole = () =>
           setSelectPort(currentSelected);
         }
       } catch (error) {
-        console.error("取得可用埠失敗:", error);
+        logger.error("取得可用埠失敗:", error);
       }
     }
     fetchPorts();

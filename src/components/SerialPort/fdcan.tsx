@@ -2,7 +2,8 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ActionButton } from "@/components/ui/button";
 import { useConnectionStatuses } from "@/hooks/useConnectionStatus";
-import { appendCanLog, clearCanLog, useCanLog } from "@/hooks/useCanLog";
+import { appendCanLog, clearCanLog } from "@/hooks/useCanLog";
+import { useCanDeviceConfig } from "@/hooks/useCanDeviceConfig";
 import { InputN } from "@/components/ui/input";
 import { HexBytesInput } from "@/components/ui/hex-input";
 import {
@@ -43,14 +44,17 @@ const fromBytes = (bytes: string[]) =>
 
 /**
  * CAN 頁：送出指令、收發紀錄、RST、CSV
- * 裝置的 Conn / Disc 在「連接」頁（fdcanConnect.tsx）
+ * 裝置的 Conn / Disc 在同頁上方（fdcanConnect.tsx）
  */
 const FdCANConsole = () =>
 {
   // 裝置未開啟時不可送出
   const isOpen = useConnectionStatuses().serial !== "disconnected";
-  // 收發紀錄存在全域（useCanLog），與「連接」頁共用
-  const response = useCanLog();
+  // 只聽模式不能發送（連線中設定鎖住，所以目前設定就是裝置正在用的模式）
+  const listenOnly = useCanDeviceConfig().mode === "listenOnly";
+  const canSend = isOpen && !listenOnly;
+  // 自發自收：送出的幀自己也會收到，出現在收發紀錄的 [RX]
+  const [selfReceive, setSelfReceive] = useState(false);
   // 輸入列：每列一組 ID + Datas（每格一個位元組，格子可以留空）
   // 第一列預設帶入第一個常用指令，其餘空白
   const [rows, setRows] = useState<CanRow[]>(() => [
@@ -83,14 +87,16 @@ const FdCANConsole = () =>
 
   const sendRow = async (row: CanRow) => {
     const data = fromBytes(row.bytes);
+    // 紀錄中的 ID 與 [RX] 一致：大寫、補 0 到 4 位
+    const logId = row.id.trim().toUpperCase().padStart(4, "0");
     try {
       // 呼叫 Rust 後端指令
-      const result = await invoke<string>("wsfdcan_send", { id: row.id, data });
+      const result = await invoke<string>("wsfdcan_send", { id: row.id, data, selfReceive });
       // 將成功訊息顯示在畫面上
-      appendCanLog(`[TX] ID: ${row.id} | Data: ${data} | ${result}`);
+      appendCanLog(`[TX] ID: ${logId} | Data: ${data} | ${result}`);
     } catch(err) {
       // 若後端回傳 Err，捕捉並顯示錯誤訊息
-      appendCanLog(`[TX] ID: ${row.id} | Err: ${err instanceof Error ? err.message : String(err)}`);
+      appendCanLog(`[TX] ID: ${logId} | Err: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -102,14 +108,23 @@ const FdCANConsole = () =>
   };
 
   return (
-    <div className="flex flex-col space-y-2 py-2 text-xl own-text-black items-start min-w-[450px]">
-      <h2> USB-CAN-FD </h2>
-
+    <div className="flex flex-col space-y-2 py-2 text-xl own-text-black items-start">
       <div className="flex items-center space-x-2">
         <ActionButton className="w-15 text-lg h-9" color="blue" onClick={resetData}> RST </ActionButton>
         <ActionButton className="w-15 text-lg h-9" color="blue" onClick={exportCSV}> CSV </ActionButton>
         <ActionButton className="w-28 text-lg h-9" color="gray" onClick={clearCanLog}> Clear Logs </ActionButton>
-        {!isOpen && <span className="text-sm own-text-gray-600">裝置未開啟，請先到「連接」頁按 Conn</span>}
+        <label className="flex items-center gap-1 text-base cursor-pointer select-none">
+          <input
+            type="checkbox"
+            className="w-4 h-4 accent-blue-500"
+            checked={selfReceive}
+            onChange={(e) => setSelfReceive(e.target.checked)}
+            disabled={listenOnly}
+          />
+          自發自收
+        </label>
+        {!isOpen && <span className="text-sm own-text-gray-600">裝置未開啟，請先按上方的 Conn</span>}
+        {isOpen && listenOnly && <span className="text-sm own-text-gray-600">只聽模式，無法發送</span>}
       </div>
 
       {/* 輸入列表格：# + ID + Datas + Send（各列獨立送出） */}
@@ -151,7 +166,7 @@ const FdCANConsole = () =>
                 <ActionButton
                   className="w-24 text-lg h-9"
                   onClick={() => sendRow(row)}
-                  disabled={!isOpen || !canSendRow(row)}
+                  disabled={!canSend || !canSendRow(row)}
                 >
                   Send
                 </ActionButton>
@@ -204,7 +219,7 @@ const FdCANConsole = () =>
                 className="w-24 text-lg h-9"
                 color="blue"
                 onClick={sendAll}
-                disabled={!isOpen || !rows.some(canSendRow)}
+                disabled={!canSend || !rows.some(canSendRow)}
               >
                 Send All
               </ActionButton>
@@ -212,19 +227,6 @@ const FdCANConsole = () =>
           </tr>
         </tfoot>
       </table>
-
-      {/* 顯示指令回應訊息 / display command response */}
-      <div className="w-4/5">
-        <label className="text-lg">收發紀錄：
-          <textarea
-            className="
-              w-full text-base min-h-[4em] min-w-96 border-2 own-border-black-gray
-              rounded p-2 focus:outline-none resize-y"
-            value={response || ""}
-            readOnly
-          />
-        </label>
-      </div>
     </div>
   );
 }

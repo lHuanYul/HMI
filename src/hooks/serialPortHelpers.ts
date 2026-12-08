@@ -1,6 +1,9 @@
 import { WSCan } from "./useWebWSCan";
 import { ReadyState } from 'react-use-websocket';
 import { type WebCANPortConfig, type SetWebCANPortConfig } from '@/types';
+import { createLogger } from '@/utils/logger';
+
+const logger = createLogger('SerialPort');
 
 export async function openSerialPort (
   options: WebCANPortConfig,
@@ -11,12 +14,12 @@ export async function openSerialPort (
   }
   const port = await navigator.serial.requestPort();
   await port.open({ baudRate: options.baudRate });
-  console.log("port opened");
+  logger.debug("port opened");
 
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   if (options.readLoopOptions) {
     reader = await WSCan.startReadLoop(port, options.readLoopOptions);
-    console.log("readLoop started");
+    logger.debug("readLoop started");
   }
 
   setCANPortConfig(prev => ({

@@ -9,8 +9,8 @@ pub fn setup(app: AppHandle) {
     let global_state = app.state::<GlobalState>();
     let mut root_path = global_state.root_path.lock().unwrap();
     // 嘗試取得當前工作目錄，失敗時以 "." 作為預設 / Try to get current dir, fallback to "."
-    let working_directory  = get_working_directory().unwrap_or_else(|_e| {
-        warn!("Change to default: .");
+    let working_directory  = get_working_directory().unwrap_or_else(|e| {
+        warn!("{}, change to default: .", e);
         PathBuf::from(".")
     });
     info!("Rust working directory: {:?}", working_directory);

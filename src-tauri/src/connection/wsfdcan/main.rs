@@ -1,21 +1,14 @@
-#![allow(non_upper_case_globals)]
-#![allow(non_camel_case_types)]
-#![allow(non_snake_case)]
+mod ffi;
+pub mod zcan;
+use zcan::{CanFdFrame, ChannelMode, ZcanChannel, ZcanDevice};
 
-mod fdcan_c;
-use fdcan_c::{
-    CAN_EFF_FLAG,
-    DEVICE_HANDLE, CHANNEL_HANDLE, ZCAN_TransmitFD_Data, ZCAN_ReceiveFD_Data, ZCAN_CHANNEL_INIT_CONFIG,
-    ZCAN_OpenDevice, ZCAN_CloseDevice, ZCAN_SetAbitBaud, ZCAN_SetDbitBaud, ZCAN_InitCAN, ZCAN_StartCAN,
-    ZCAN_TransmitFD, ZCAN_GetReceiveNum, ZCAN_ReceiveFD,
-};
-
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
-    collections::VecDeque, mem, thread, time::Duration,
+    collections::VecDeque, thread, time::Duration,
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}
 };
-use log::{error, info, trace};
+use log::{debug, error, info, trace};
+use crate::{log_err, log_ok};
 use tauri::{AppHandle, Manager, Emitter};
 use crate::{
     connection::{emit_connection_status, ConnectionStatus},
@@ -27,12 +20,38 @@ use crate::{
 
 pub struct WSFdCanManager
 {
-    device: usize,
-    channel: usize,
+    device: Option<ZcanDevice>,
+    channel: Option<ZcanChannel>,
+    mode: ChannelMode,
     shutdown: Option<Arc<AtomicBool>>,
-    pub tx_buffer: Arc<Mutex<VecDeque<ZCAN_TransmitFD_Data>>>, 
-    pub rx_buffer: Arc<Mutex<VecDeque<ZCAN_ReceiveFD_Data>>>,
+    pub tx_buffer: Arc<Mutex<VecDeque<CanFdFrame>>>,
+    pub rx_buffer: Arc<Mutex<VecDeque<CanFdFrame>>>,
 }
+/// 裝置設定，由前端 CAN 頁的「裝置設定」傳入
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FdCanDeviceConfig {
+    pub device_type: u32,   // 裝置型號，USBCANFD-200U = 41
+    pub device_index: u32,  // 同型號多台時的編號，從 0 開始
+    pub channel: u32,       // 通道 0 = CAN0、1 = CAN1
+    pub abit_baud: u32,     // 仲裁段波特率 (bps)
+    pub dbit_baud: u32,     // 資料段波特率 (bps)
+    #[serde(default)]
+    pub mode: ChannelMode,  // 工作模式：normal / listenOnly
+}
+impl Default for FdCanDeviceConfig {
+    fn default() -> Self {
+        Self {
+            device_type: zcan::USBCANFD_200U,
+            device_index: 0,
+            channel: 0,
+            abit_baud: 1_000_000,
+            dbit_baud: 5_000_000,
+            mode: ChannelMode::Normal,
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub struct CanFdMessage {
     pub can_id: String,
@@ -44,8 +63,9 @@ impl WSFdCanManager
     pub fn new(tx_buffer_size: usize, rx_buffer_size: usize) -> Self
     {
         WSFdCanManager {
-            device: 0,
-            channel: 0,
+            device: None,
+            channel: None,
+            mode: ChannelMode::Normal,
             shutdown: None,
             tx_buffer: Arc::new(Mutex::new(VecDeque::with_capacity(tx_buffer_size))),
             rx_buffer: Arc::new(Mutex::new(VecDeque::with_capacity(rx_buffer_size))),
@@ -84,19 +104,9 @@ impl WSFdCanManager
             .map_err(|_| format!("非法的 32 位元十六進位數值: \"{}\"", trimmed))
     }
 
-    fn get_fd_id(can_id: u32) -> u32
-    {
-        can_id & 0x1FFFFFFF
-    }
-
-    fn set_fd_id(can_id: u32) -> u32
-    {
-        can_id | CAN_EFF_FLAG
-    }
-
     pub fn check_open(&self) -> Result<(), String>
     {
-        if self.device == 0 || self.device == usize::MAX {
+        if self.device.is_none() {
             return Err("Device not open".to_string());
         }
         Ok(())
@@ -104,150 +114,61 @@ impl WSFdCanManager
 
     pub fn open(&mut self, device_type: u32, device_index: u32) -> Result<usize, String>
     {
-        unsafe {
-            let handle = ZCAN_OpenDevice(device_type, device_index, 0);
-            let handle_val = handle as usize;
-            
-            if handle_val == 0 || handle_val == usize::MAX {
-                return Err("Device open failed, please check if the USB is plugged in or the model is correct.".to_string());
-            }
-
-            self.device = handle_val;
-            Ok(handle_val)
-        }
+        let device = ZcanDevice::open(device_type, device_index)?;
+        let id = device.id();
+        self.device = Some(device);
+        Ok(id)
     }
 
     pub fn close(&mut self) -> Result<(), String>
     {
-        unsafe {
-            let handle = self.device as DEVICE_HANDLE;
-            let status = ZCAN_CloseDevice(handle);
-            
-            if status != 1 {
-                return Err("Device close failed".to_string());
-            }
-
-            self.device = 0;
-            Ok(())
-        }
+        self.channel = None;
+        let device = self.device.take().ok_or("Device not open")?;
+        device.close()
     }
 
     pub fn init_channel(
         &mut self,
         channel_index: u32,
-        abit_baud: u32, // 例如 500000 (500kbps)
-        dbit_baud: u32,
+        abit_baud: u32, // 仲裁段，例如 1_000_000
+        dbit_baud: u32, // 資料段，例如 5_000_000
+        mode: ChannelMode,
     ) -> Result<usize, String> {
-        unsafe {
-            let dev_handle = self.device as DEVICE_HANDLE;
-
-            // 1. 設定 CAN-FD 雙波特率
-            let abit_res = ZCAN_SetAbitBaud(dev_handle, channel_index, abit_baud);
-            let dbit_res = ZCAN_SetDbitBaud(dev_handle, channel_index, dbit_baud);
-            if abit_res != 1 || dbit_res != 1 {
-                return Err("Baud rate setting failed".to_string());
-            }
-
-            // 2. 初始化通道配置
-            // 使用 std::mem::zeroed() 將所有欄位先初始化為 0
-            let mut cfg: ZCAN_CHANNEL_INIT_CONFIG = mem::zeroed();
-            cfg.can_type = 1; // 1 代表 TYPE_CANFD
-
-            // 處理 bindgen 產生的 union 匿名結構
-            cfg.__bindgen_anon_1.canfd.acc_code = 0;
-            cfg.__bindgen_anon_1.canfd.acc_mask = 0xFFFFFFFF;
-            cfg.__bindgen_anon_1.canfd.filter = 0; 
-            cfg.__bindgen_anon_1.canfd.mode = 0;
-
-            // 取得 Channel Handle
-            let ch_handle = ZCAN_InitCAN(dev_handle, channel_index, &mut cfg);
-            let ch_handle_val = ch_handle as usize;
-            if ch_handle_val == 0 || ch_handle_val == usize::MAX {
-                return Err("Channel initialization failed".to_string());
-            }
-
-            // 3. 啟動通道
-            let start_res = ZCAN_StartCAN(ch_handle);
-            if start_res != 1 {
-                return Err("Channel start failed".to_string());
-            }
-            fdcan_c::ZCAN_ClearBuffer(ch_handle);
-
-            self.channel = ch_handle_val;
-            Ok(ch_handle_val)
-        }
+        let device = self.device.as_ref().ok_or("Device not open")?;
+        device.set_baud(channel_index, abit_baud, dbit_baud)?;
+        let channel = device.start_canfd_channel(channel_index, mode)?;
+        self.channel = Some(channel);
+        self.mode = mode;
+        Ok(channel.id())
     }
 
-    fn transmit(channel: usize, mut pkt: ZCAN_TransmitFD_Data) -> Result<String, String>
+    fn analyze_data(app: AppHandle, frame: CanFdFrame) -> Result<(), String>
     {
-        unsafe {
-            // 確認通道已經初始化
-            let ch_handle = channel as CHANNEL_HANDLE;
-            if ch_handle.is_null() {
-                return Err("Channel unopen".to_string());
-            }
-
-            // 直接呼叫底層 API 發送 (最後一個參數 1 代表我們只發送 1 幀資料)
-            // 注意：底層 API 需要可變參考 &mut transmit_data
-            let result = ZCAN_TransmitFD(ch_handle, &mut pkt, 1);
-            if result != 1 {
-                return Err("Transmit failed".to_string());
-            }
-            Ok(format!("Transmit successful (length: {})", pkt.frame.len))
-        }
-    }
-
-    fn receive(channel: usize) -> Result<Vec<ZCAN_ReceiveFD_Data>, String>
-    {
-        unsafe {
-            let ch_handle = channel as CHANNEL_HANDLE;
-            if ch_handle.is_null() {
-                return Err("Channel unopen".to_string());
-            }
-            // 取得緩衝區內的未讀 CAN-FD 封包數量 (第二個參數 1 代表 TYPE_CANFD)
-            let unread_num = ZCAN_GetReceiveNum(ch_handle, 1);
-            if unread_num == 0 {
-                return Ok(vec![]); 
-            }
-            let read_count = 50; // cmp::min(unread_num, 50);
-            let mut rx_data: Vec<ZCAN_ReceiveFD_Data> = vec![mem::zeroed(); read_count as usize];
-            let receive_num = ZCAN_ReceiveFD(ch_handle, rx_data.as_mut_ptr(), read_count, 50);
-            if receive_num > 0 {
-                rx_data.truncate(receive_num as usize);
-                Ok(rx_data)
-            } else {
-                Ok(vec![])
-            }
-        }
-    }
-
-    fn analyze_data(app: AppHandle, pkt: ZCAN_ReceiveFD_Data) -> Result<(), String>
-    {
-        let _id = Self::get_fd_id(pkt.frame.can_id);
-        match _id {
+        let data = frame.data();
+        match frame.id() {
             0x100 => {
-                if pkt.frame.len < (12) as u8 { return Ok(()); }
+                if data.len() < 12 { return Ok(()); }
                 let global = app.state::<GlobalState>();
                 let mut vd = global.vehicle_data.blocking_lock();
 
-                let tick = Self::parse_u32_be(&pkt.frame.data[0..4]).ok_or("Failed to parse tick")?;
+                let tick = Self::parse_u32_be(&data[0..4]).ok_or("Failed to parse tick")?;
 
-                let mut val = Self::parse_f32_be(&pkt.frame.data[4..8]).ok_or("Failed to parse rpm ref")?;
+                let mut val = Self::parse_f32_be(&data[4..8]).ok_or("Failed to parse rpm ref")?;
                 vd.motor_upd_rpm(MotorSide::Left, RpmType::Ref, tick, val);
-                val = Self::parse_f32_be(&pkt.frame.data[8..12]).ok_or("Failed to parse rpm fbk")?;
+                val = Self::parse_f32_be(&data[8..12]).ok_or("Failed to parse rpm fbk")?;
                 vd.motor_upd_rpm(MotorSide::Left, RpmType::Fbk, tick, val);
             },
             0x101 => {
-                if pkt.frame.len < (48) as u8 { return Ok(()); }
+                if data.len() < 48 { return Ok(()); }
                 let global = app.state::<GlobalState>();
                 let mut vd = global.vehicle_data.blocking_lock();
 
-                let tick = Self::parse_u32_be(&pkt.frame.data[0..4]).ok_or("Failed to parse tick")?;
+                let tick = Self::parse_u32_be(&data[0..4]).ok_or("Failed to parse tick")?;
 
                 let mut id_arr = [0.0f32; 5];
                 for i in 0..5 {
                     let offset = 4 + (i * 4);
-                    id_arr[i] = Self::parse_f32_be(&pkt.frame.data[offset..offset+4])
+                    id_arr[i] = Self::parse_f32_be(&data[offset..offset+4])
                         .ok_or("Failed to parse idq id")?;
                 }
                 vd.motor_upd_idq(MotorSide::Left, IdqType::Id, tick, id_arr);
@@ -255,7 +176,7 @@ impl WSFdCanManager
                 let mut iq_arr = [0.0f32; 5];
                 for i in 0..5 {
                     let offset = 24 + (i * 4);
-                    iq_arr[i] = Self::parse_f32_be(&pkt.frame.data[offset..offset+4])
+                    iq_arr[i] = Self::parse_f32_be(&data[offset..offset+4])
                         .ok_or("Failed to parse idq iq")?;
                 }
                 vd.motor_upd_idq(MotorSide::Left, IdqType::Iq, tick, iq_arr);
@@ -267,65 +188,70 @@ impl WSFdCanManager
 
     pub fn start_thread(&mut self, app: AppHandle) -> Result<(), String>
     {
+        let channel = self.channel.ok_or("Channel not initialized")?;
         let shutdown_flag = Arc::new(AtomicBool::new(false));
         self.shutdown = Some(shutdown_flag.clone());
 
         let shutdown_read = shutdown_flag.clone();
         let rx_buffer_clone = self.rx_buffer.clone();
         let app_rx = app.clone();
-        let rx_channel = self.channel;
+        let rx_channel = channel;
+        let probe = self.device.as_ref().ok_or("Device not open")?.probe();
         thread::spawn(move || {
             info!("Rx Thread started");
-            // 是否已通知前端連線中斷，避免每次錯誤都重複發送
+            // 是否已通知前端連線中斷，避免重複發送
             let mut lost_reported = false;
+            let mut idle_ms = 0u32;
             while !shutdown_read.load(Ordering::Relaxed)
             {
-                // 呼叫我們剛剛改寫的 receive 靜態方法
-                match Self::receive(rx_channel)
-                {
-                    Ok(msg) if !msg.is_empty() => {
-                        if lost_reported {
-                            lost_reported = false;
-                            emit_connection_status(&app_rx, "serial", ConnectionStatus::Connected);
-                        }
-                        let mut frontend_msgs = Vec::with_capacity(msg.len());
-                        
-                        // 存入後端的 rx_buffer
-                        let mut buffer = rx_buffer_clone.lock().unwrap();
-                        for msg in &msg {
-                            buffer.push_back(*msg);
-                            trace!("Received CAN-FD Frame: ID=0x{:X}, Data={:?}, Length={}",
-                                Self::get_fd_id(msg.frame.can_id), &msg.frame.data[..msg.frame.len as usize], msg.frame.len);
-                            
-                            // 轉換為前端看得懂的 JSON
-                            let frame = msg.frame;
-                            let mut data_hex = String::new();
-                            for i in 0..frame.len as usize {
-                                data_hex.push_str(&format!("{:02X} ", frame.data[i]));
+                // 緩衝有資料才讀取，每次最多 50 幀、最多等 50ms
+                let frames = if rx_channel.pending() > 0 { rx_channel.receive(50, 50) } else { Vec::new() };
+                if frames.is_empty() {
+                    // 閒置每 500ms 檢查一次 USB 是否還在
+                    idle_ms += 1;
+                    if idle_ms >= 500 {
+                        idle_ms = 0;
+                        let offline = probe.is_offline();
+                        if offline != lost_reported {
+                            lost_reported = offline;
+                            if offline {
+                                error!("USB-CAN-FD device offline");
+                                emit_connection_status(&app_rx, "serial", ConnectionStatus::Lost);
+                            } else {
+                                info!("USB-CAN-FD device back online");
+                                emit_connection_status(&app_rx, "serial", ConnectionStatus::Connected);
                             }
-                            frontend_msgs.push(CanFdMessage {
-                                can_id: format!("{:X}", Self::get_fd_id(frame.can_id)),
-                                data: data_hex.trim().to_string(),
-                                length: frame.len,
-                            });
                         }
+                    }
+                    thread::sleep(Duration::from_millis(1));
+                    continue;
+                }
+                idle_ms = 0;
+                if lost_reported {
+                    lost_reported = false;
+                    emit_connection_status(&app_rx, "serial", ConnectionStatus::Connected);
+                }
 
-                        // 3. 直接透過 Tauri 系統推播給前端
-                        if let Err(e) = app_rx.emit("wsfdcan-response", frontend_msgs) {
-                            error!("Failed to emit event to frontend: {}", e);
-                        }
+                // 存入後端的 rx_buffer，並轉換成前端看得懂的 JSON
+                let mut frontend_msgs = Vec::with_capacity(frames.len());
+                {
+                    let mut buffer = rx_buffer_clone.lock().unwrap();
+                    for frame in &frames {
+                        buffer.push_back(*frame);
+                        trace!("Received CAN-FD Frame: ID=0x{:X}, Data={:02X?}, Length={}",
+                            frame.id(), frame.data(), frame.data().len());
+                        let data_hex: Vec<String> = frame.data().iter().map(|b| format!("{:02X}", b)).collect();
+                        frontend_msgs.push(CanFdMessage {
+                            can_id: format!("{:X}", frame.id()),
+                            data: data_hex.join(" "),
+                            length: frame.data().len() as u8,
+                        });
                     }
-                    Ok(_) => {
-                        thread::sleep(Duration::from_millis(1));
-                    } // 沒收到新資料，直接忽略
-                    Err(e) => {
-                        error!("Rx Thread encountered an error: {}", e);
-                        if !lost_reported {
-                            lost_reported = true;
-                            emit_connection_status(&app_rx, "serial", ConnectionStatus::Lost);
-                        }
-                        thread::sleep(Duration::from_millis(10));
-                    }
+                }
+
+                // 透過 Tauri 事件推播給前端
+                if let Err(e) = app_rx.emit("wsfdcan-response", frontend_msgs) {
+                    error!("Failed to emit event to frontend: {}", e);
                 }
             }
             info!("Rx Thread exiting safely");
@@ -333,7 +259,7 @@ impl WSFdCanManager
 
         let shutdown_send = shutdown_flag.clone();
         let tx_buffer_clone = self.tx_buffer.clone();
-        let tx_channel = self.channel;
+        let tx_channel = channel;
         thread::spawn(move || {
             info!("Tx Thread started");
             while !shutdown_send.load(Ordering::Relaxed)
@@ -350,9 +276,9 @@ impl WSFdCanManager
                 // 如果有資料要發送，就呼叫 transmit
                 if let Some(tx_data) = data_opt
                 {
-                    match Self::transmit(tx_channel, tx_data)
+                    match tx_channel.transmit(&tx_data)
                     {
-                        Ok(msg) => info!("WsFdCan write succeed: {}", msg),
+                        Ok(()) => debug!("WsFdCan write succeed: ID=0x{:X}, length={}", tx_data.id(), tx_data.data().len()),
                         Err(e) => error!("WsFdCan write failed: {}", e),
                     }
                 }
@@ -409,25 +335,18 @@ impl WSFdCanManager
         self.shutdown = None;
     }
 
-    pub fn send(&mut self, id: String, data: String) -> Result<(), String>
+    pub fn send(&mut self, id: String, data: String, self_receive: bool) -> Result<(), String>
     {
-        let mut _id = Self::hex_to_uint32(&id).map_err(|e| e.to_string())?;
-        if _id > 0x1FFFFFFF {
+        if self.mode == ChannelMode::ListenOnly {
+            return Err("Listen-only mode: transmit disabled".into());
+        }
+        let can_id = Self::hex_to_uint32(&id)?;
+        if can_id > zcan::EFF_MASK {
             return Err(format!("ID out of range (0x000 ~ 0x1FFFFFFF): \"{}\"", id));
         }
-        _id = Self::set_fd_id(_id);
-        let mut _data = Self::hex_string_to_bytes(&data).map_err(|e| e.to_string())?;
-        _data.truncate(64);
-        // 建立 ZCAN_TransmitFD_Data 結構
-        let mut transmit_data: ZCAN_TransmitFD_Data = unsafe { mem::zeroed() };
-        transmit_data.transmit_type = 0; // 0: 正常發送
-        transmit_data.frame.can_id = _id;
-        transmit_data.frame.len = _data.len() as u8;
-        transmit_data.frame.flags = 1; // 1: 啟用 BRS (Bit Rate Switch) 雙波特率
-        
-        for i in 0.._data.len() {
-            transmit_data.frame.data[i] = _data[i];
-        }
+        let bytes = Self::hex_string_to_bytes(&data)?;
+        // 擴展 ID + BRS，超過 64 bytes 會被截掉
+        let transmit_data = CanFdFrame::new(can_id, &bytes).with_self_receive(self_receive);
         if let Ok(mut buf) = self.tx_buffer.lock()
         {
             buf.push_back(transmit_data);
@@ -449,25 +368,26 @@ pub async fn wsfdcan_check_open(app: AppHandle) -> bool
 }
 
 #[tauri::command]
-pub async fn wsfdcan_open(app: AppHandle) -> Result<String, String>
+pub async fn wsfdcan_open(app: AppHandle, config: Option<FdCanDeviceConfig>) -> Result<String, String>
 {
+    let cfg = config.unwrap_or_default();
     let global_state = app.state::<GlobalState>();
     let mut state = global_state.wsfdcan_manager.lock().await;
-    let handle_val = state.open(41, 0).map_err(|e| {
-        error!("{}", e);
-        e
-    })?;
-    state.init_channel(0, 1_000_000, 5_000_000).map_err(|e| {
-        error!("{}", e);
-        e
-    })?;
-    state.start_thread(app.clone()).map_err(|e| {
-        error!("{}", e);
-        e
-    })?;
-    let _msg = format!("Device open succeed: {}", handle_val);
-    info!("{}", _msg);
-    Ok(_msg)
+    if state.check_open().is_ok() {
+        return Err("Device already open".into());
+    }
+    let handle_val = state.open(cfg.device_type, cfg.device_index).inspect_err(|e| error!("{e}"))?;
+    // 通道設定失敗時關閉裝置，避免裝置卡在開啟狀態
+    let started = state.init_channel(cfg.channel, cfg.abit_baud, cfg.dbit_baud, cfg.mode)
+        .and_then(|_| state.start_thread(app.clone()));
+    if let Err(e) = started {
+        let _ = state.close();
+        return log_err!("{} ({:?})", e, cfg);
+    }
+    log_ok!(
+        "Device open succeed: {} | CAN{} {} / {} kbps | {:?}",
+        handle_val, cfg.channel, cfg.abit_baud / 1000, cfg.dbit_baud / 1000, cfg.mode
+    )
 }
 
 #[tauri::command]
@@ -476,29 +396,20 @@ pub async fn wsfdcan_close(app: AppHandle) -> Result<String, String>
     let global_state = app.state::<GlobalState>();
     let mut state = global_state.wsfdcan_manager.lock().await;
     state.stop_thread();
-    state.close().map_err(|e| {
-        error!("{}", e);
-        e
-    })?;
-    let _msg = format!("Device close succeed");
-    info!("{}", _msg);
-    Ok(_msg)
+    state.close().inspect_err(|e| error!("{e}"))?;
+    log_ok!("Device close succeed")
 }
 
 #[tauri::command]
-pub async fn wsfdcan_send(app: AppHandle, id: String, data: String) -> Result<String, String>
+pub async fn wsfdcan_send(app: AppHandle, id: String, data: String, self_receive: Option<bool>) -> Result<String, String>
 {
     let global_state = app.state::<GlobalState>();
     let mut state = global_state.wsfdcan_manager.lock().await;
     
     // 呼叫 send 將資料塞入 tx_buffer
-    state.send(id, data).map_err(|e| {
-        error!("{}", e);
-        e.clone()
-    })?;
-    let _msg = format!("Frame sent successfully");
-    info!("{}", _msg);
-    Ok(_msg)
+    state.send(id, data, self_receive.unwrap_or(false)).inspect_err(|e| error!("{e}"))?;
+    debug!("Frame sent successfully");
+    Ok("Frame sent successfully".into())
 }
 
 #[tauri::command]
@@ -508,7 +419,5 @@ pub async fn wsfdcan_reset_data(app: AppHandle) -> Result<String, String>
     let mut vd = global.vehicle_data.lock().await;
     
     vd.reset();
-    let _msg = format!("Vehicle data reset successfully");
-    info!("{}", _msg);
-    Ok(_msg)
+    log_ok!("Vehicle data reset successfully")
 }

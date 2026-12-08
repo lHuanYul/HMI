@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 use log::{debug, error, info};
+use crate::log_ok;
 use tauri::{AppHandle, Manager};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -189,7 +190,6 @@ impl WifiAsyncManager {
         self.inner.udp_read_start(app.clone(), shutdown_rx.clone());
         self.inner.tcp_write_spawn(app.clone(), shutdown_rx.clone());
         self.inner.udp_write_spawn(app, shutdown_rx);
-        info!("Wifi started on {} (TCP {}, UDP {})", self.device_ip, TCP_PORT, UDP_PORT);
         Ok(())
     }
 
@@ -255,7 +255,7 @@ impl WifiAsyncManagerInner {
                         continue;
                     }
                 };
-                info!("Wifi tcp read succeed:\n{}", packet.show());
+                debug!("Wifi tcp read succeed:\n{}", packet.show());
                 let global_state = app.state::<GlobalState>();
                 let mut state_buffer = global_state.wifi_tcp_receive_buffer.lock().await;
                 if let Err(e) = state_buffer.push(packet) {
@@ -289,11 +289,11 @@ impl WifiAsyncManagerInner {
                         continue;
                     }
                 };
-                info!("Wifi udp read succeed:\n{}", packet.show());
+                debug!("Wifi udp read succeed:\n{}", packet.show());
                 let global_state = app.state::<GlobalState>();
                 let mut state_buffer = global_state.wifi_udp_receive_buffer.lock().await;
                 if let Err(e) = state_buffer.push(packet) {
-                    debug!("Packet store failed: {}", e);
+                    error!("Packet store failed: {}", e);
                 }
             }
         });
@@ -364,16 +364,16 @@ impl WifiAsyncManagerInner {
 pub async fn wifi_start(app: AppHandle) -> Result<String, String> {
     let global_state = app.state::<GlobalState>();
     let mut mgr = global_state.wifi_manager.lock().await;
-    mgr.start(app.clone()).await?;
-    Ok("WiFi listener started".into())
+    mgr.start(app.clone()).await.inspect_err(|e| error!("{e}"))?;
+    log_ok!("Wifi started on {} (TCP {}, UDP {})", mgr.device_ip, TCP_PORT, UDP_PORT)
 }
 
 #[tauri::command]
 pub async fn wifi_stop(app: AppHandle) -> Result<String, String> {
     let global_state = app.state::<GlobalState>();
     let mut mgr = global_state.wifi_manager.lock().await;
-    mgr.stop().await?;
-    Ok("WiFi listener stopped".into())
+    mgr.stop().await.inspect_err(|e| error!("{e}"))?;
+    log_ok!("Wifi stopped")
 }
 
 #[tauri::command]
@@ -387,9 +387,13 @@ pub async fn wifi_check_open(app: AppHandle) -> bool {
 #[tauri::command]
 pub async fn wifi_transmit(app: AppHandle) -> Result<String, String> {
     let global_state = app.state::<GlobalState>();
-    let packet = WifiPacket::new(TARGET_IP, "Hello from rust udp").map_err(|e| e.to_string())?;
+    let packet = WifiPacket::new(TARGET_IP, "Hello from rust udp")
+        .map_err(|e| e.to_string())
+        .inspect_err(|e| error!("{e}"))?;
     global_state.wifi_udp_transmit_buffer.lock().await
         .push(packet)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+        .inspect_err(|e| error!("{e}"))?;
+    debug!("Packet queued");
     Ok("Packet queued".into())
 }

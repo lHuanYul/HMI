@@ -1,5 +1,8 @@
 /// <reference types="wicg-file-system-access" />
 import type { VehicleData } from "@/types";
+import { createLogger } from "@/utils/logger";
+
+const logger = createLogger("VehicleDatas");
 
 export class VehicleDataParser
 {
@@ -68,10 +71,10 @@ export class VehicleDataParser
         await writable.write(this.exportToText());
         await writable.close();
         
-        console.log("檔案儲存成功！");
+        logger.info("檔案儲存成功");
       } catch (err) {
         // 使用者取消選擇或發生錯誤
-        console.error("儲存被取消或失敗", err);
+        logger.warn("儲存被取消或失敗:", err);
       }
     } else {
       // 備案：如果瀏覽器不支援 (例如 Firefox)，回退到傳統下載模式
