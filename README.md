@@ -1,4 +1,6 @@
-# AGO
+# HMI
+
+Repo：<https://github.com/lHuanYul/HMI>
 
 Tauri 2 + React + TypeScript + Vite 桌面應用程式。
 
@@ -33,8 +35,8 @@ cargo -V
 ### 2. 取得原始碼
 
 ```bash
-git clone <repo-url> AGO
-cd AGO
+git clone https://github.com/lHuanYul/HMI.git
+cd HMI
 ```
 
 ### 3. 安裝前端套件

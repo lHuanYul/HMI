@@ -5,5 +5,5 @@
 )]
 
 fn main() {
-    app_lib::run()
+    hmi_lib::run()
 }

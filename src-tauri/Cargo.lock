@@ -85,31 +85,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
-name = "app"
-version = "0.1.0"
-dependencies = [
- "ansi_term",
- "base64 0.22.1",
- "chrono",
- "fern",
- "libc",
- "libloading 0.8.9",
- "log",
- "plotters",
- "rand 0.9.2",
- "regex",
- "serde",
- "serde_json",
- "serialport",
- "tauri",
- "tauri-build",
- "tauri-plugin-log",
- "tauri-plugin-opener",
- "tokio",
- "tokio-serial",
-]
-
-[[package]]
 name = "arrayvec"
 version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1787,6 +1762,31 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hmi"
+version = "0.1.0"
+dependencies = [
+ "ansi_term",
+ "base64 0.22.1",
+ "chrono",
+ "fern",
+ "libc",
+ "libloading 0.8.9",
+ "log",
+ "plotters",
+ "rand 0.9.2",
+ "regex",
+ "serde",
+ "serde_json",
+ "serialport",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-log",
+ "tauri-plugin-opener",
+ "tokio",
+ "tokio-serial",
+]
 
 [[package]]
 name = "html5ever"
