@@ -10,7 +10,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, Emitter};
 use crate::{
     connection::serial_port::SerialPortManager,
-    models::data::vehicle::{MotorSide, RpmType},
+    models::data::{motor::MotorField, vehicle::MotorSide},
     GlobalState
 };
 
@@ -268,11 +268,11 @@ impl WSCanManager {
                     };
                     if frame.data[2] == 0
                     {
-                        vd.motor_upd_rpm(MotorSide::Left, RpmType::Fbk, index as u32, rpm);
+                        vd.motor_upd_field(MotorSide::Left, MotorField::RpmFbk, index as u32, rpm);
                     }
                     else
                     {
-                        vd.motor_upd_rpm(MotorSide::Left, RpmType::Ref, index as u32, rpm);
+                        vd.motor_upd_field(MotorSide::Left, MotorField::RpmRef, index as u32, rpm);
                     }
                 }
 

@@ -12,11 +12,28 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "HMI",
-        "width": 800,
-        "height": 600,
+        "width": 1280,
+        "height": 720,
+        "maximized": true,
         "resizable": true,
         "fullscreen": false
+      },
+      {
+        "label": "clock-float",
+        "title": "HMI 時鐘",
+        "url": "index.html?float=clock",
+        "width": 300,
+        "height": 120,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "focus": false
       }
     ],
     "security": {

@@ -1,12 +1,12 @@
 pub mod models;
 pub mod connection;
 
-use tauri::AppHandle;
-use std::{path::PathBuf, sync::Mutex as SyncMutex};
+use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
+use std::{path::PathBuf, sync::{Arc, Mutex as SyncMutex}};
 use tokio::sync::{Mutex as AsyncMutex};
 use log::LevelFilter;
 use crate::models::{
-    directory_mod, log_mod, matlab_mod::{self},
+    directory_mod, log_mod, matlab_mod::{self}, input_macro,
     data,
 };
 use crate::connection::{wscan, wsfdcan, wifi};
@@ -39,6 +39,7 @@ pub struct GlobalState {
     pub wifi_tcp_transmit_buffer:   AsyncMutex<wifi::WifiTrceBuffer>,
     pub wifi_udp_receive_buffer:    AsyncMutex<wifi::WifiTrceBuffer>,
     pub wifi_udp_transmit_buffer:   AsyncMutex<wifi::WifiTrceBuffer>,
+    pub input_macro:                Arc<input_macro::InputMacro>,
 
     // pub uart_receive_buffer:        AsyncMutex<uart_packet_mod::UartTransceiveBuffer>,
     // pub uart_transmit_buffer:       AsyncMutex<uart_packet_mod::UartTransceiveBuffer>,
@@ -60,6 +61,7 @@ pub fn run() {
         wifi_tcp_transmit_buffer:   AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_TCP_PACKET_MAX_SIZE)),
         wifi_udp_receive_buffer:    AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_UDP_PACKET_MAX_SIZE)),
         wifi_udp_transmit_buffer:   AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_UDP_PACKET_MAX_SIZE)),
+        input_macro:                Arc::new(input_macro::InputMacro::new()),
 
         // uart_receive_buffer:        AsyncMutex::new(uart_packet_mod::UartTransceiveBuffer::new(10)),
         // uart_transmit_buffer:       AsyncMutex::new(uart_packet_mod::UartTransceiveBuffer::new(10)),
@@ -90,6 +92,20 @@ pub fn run() {
             matlab_mod::matlab_check_open,
             matlab_mod::matlab_connect,
             matlab_mod::matlab_disconnect,
+            input_macro::macro_status,
+            input_macro::macro_summary,
+            input_macro::macro_record_start,
+            input_macro::macro_record_stop,
+            input_macro::macro_play,
+            input_macro::macro_set_play_options,
+            input_macro::macro_play_stop,
+            input_macro::macro_get_hotkeys,
+            input_macro::macro_set_hotkeys,
+            input_macro::macro_clear,
+            input_macro::macro_save,
+            input_macro::macro_load,
+            input_macro::macro_list,
+            input_macro::macro_delete,
             // tauri_test_mod::mytest,
             // mcu_control_mod::cmd_send_spd_stop,
             // mcu_control_mod::cmd_send_spd_once,
@@ -98,6 +114,7 @@ pub fn run() {
             // map_mod::map_save,
             // plotter_mod::chart_generate,
         ])
+        .on_window_event(on_window_event)
         .setup(|app| {
             setup(app.handle().clone());
             Ok(())
@@ -105,6 +122,28 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+/// 浮動時鐘視窗的 label（定義在 tauri.conf.json）
+const CLOCK_FLOAT_LABEL: &str = "clock-float";
+
+/// 浮動時鐘顯示 / 隱藏時通知前端的事件（payload: bool）
+const CLOCK_FLOAT_EVENT: &str = "clock-float-visible";
+
+/// 視窗事件：浮動時鐘由前端手動開關，這裡只處理關閉
+fn on_window_event(window: &Window, event: &WindowEvent) {
+    let app = window.app_handle();
+    match (window.label(), event) {
+        // 主視窗關閉時整個程式結束（不然隱藏的浮動時鐘會讓程式繼續跑）
+        ("main", WindowEvent::Destroyed) => app.exit(0),
+        // 浮動時鐘被 Alt+F4 關掉時改成隱藏，之後還能再開
+        (CLOCK_FLOAT_LABEL, WindowEvent::CloseRequested { api, .. }) => {
+            api.prevent_close();
+            let _ = window.hide();
+            let _ = app.emit(CLOCK_FLOAT_EVENT, false);
+        }
+        _ => {}
+    }
+}
+
 fn setup(app: AppHandle) {
     directory_mod::setup(app.clone());
     // loop_cmd_mod::setup(app);

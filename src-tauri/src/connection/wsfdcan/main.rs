@@ -13,7 +13,7 @@ use tauri::{AppHandle, Manager, Emitter};
 use crate::{
     connection::{emit_connection_status, ConnectionStatus},
     models::{
-        data::vehicle::{MotorSide, RpmType, IdqType},
+        data::{motor::MotorData, vehicle::MotorSide},
     },
     GlobalState
 };
@@ -146,40 +146,32 @@ impl WSFdCanManager
     {
         let data = frame.data();
         match frame.id() {
+            // 一個 tick 一幀：
+            // [0..4] tick (u32)
+            // [4..8] rpm_ref  [8..12] rpm_fbk
+            // [12..16] id_ref [16..20] id_fbk
+            // [20..24] iq_ref [24..28] iq_fbk   (皆為 f32, big-endian)
             0x100 => {
-                if data.len() < 12 { return Ok(()); }
-                let global = app.state::<GlobalState>();
-                let mut vd = global.vehicle_data.blocking_lock();
+                if data.len() < 28 { return Ok(()); }
 
                 let tick = Self::parse_u32_be(&data[0..4]).ok_or("Failed to parse tick")?;
+                let f = |i: usize| -> Result<f32, String> {
+                    let offset = 4 + i * 4;
+                    Self::parse_f32_be(&data[offset..offset + 4])
+                        .ok_or_else(|| format!("Failed to parse motor field {i}"))
+                };
+                let motor = MotorData {
+                    rpm_ref: f(0)?,
+                    rpm_fbk: f(1)?,
+                    id_ref: f(2)?,
+                    id_fbk: f(3)?,
+                    iq_ref: f(4)?,
+                    iq_fbk: f(5)?,
+                };
 
-                let mut val = Self::parse_f32_be(&data[4..8]).ok_or("Failed to parse rpm ref")?;
-                vd.motor_upd_rpm(MotorSide::Left, RpmType::Ref, tick, val);
-                val = Self::parse_f32_be(&data[8..12]).ok_or("Failed to parse rpm fbk")?;
-                vd.motor_upd_rpm(MotorSide::Left, RpmType::Fbk, tick, val);
-            },
-            0x101 => {
-                if data.len() < 48 { return Ok(()); }
                 let global = app.state::<GlobalState>();
                 let mut vd = global.vehicle_data.blocking_lock();
-
-                let tick = Self::parse_u32_be(&data[0..4]).ok_or("Failed to parse tick")?;
-
-                let mut id_arr = [0.0f32; 5];
-                for i in 0..5 {
-                    let offset = 4 + (i * 4);
-                    id_arr[i] = Self::parse_f32_be(&data[offset..offset+4])
-                        .ok_or("Failed to parse idq id")?;
-                }
-                vd.motor_upd_idq(MotorSide::Left, IdqType::Id, tick, id_arr);
-
-                let mut iq_arr = [0.0f32; 5];
-                for i in 0..5 {
-                    let offset = 24 + (i * 4);
-                    iq_arr[i] = Self::parse_f32_be(&data[offset..offset+4])
-                        .ok_or("Failed to parse idq iq")?;
-                }
-                vd.motor_upd_idq(MotorSide::Left, IdqType::Iq, tick, iq_arr);
+                vd.motor_upd(MotorSide::Left, tick, motor);
             },
             _ => { return Ok(()); }
         }

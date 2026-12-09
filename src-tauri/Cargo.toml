@@ -36,3 +36,4 @@ libc = "0.2.183"
 chrono = "0.4.44"
 ansi_term = "0.12.1"
 fern = "0.7.1"
+winapi = { version = "0.3.9", features = ["winuser", "libloaderapi", "errhandlingapi", "processthreadsapi", "handleapi", "securitybaseapi", "winnt"] }

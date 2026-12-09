@@ -4,6 +4,7 @@ pub mod data;
 pub mod directory_mod;
 pub mod log_mod;
 pub mod matlab_mod;
+pub mod input_macro;
 
 // pub mod tauri_test_mod;
 // pub mod loop_cmd_mod;

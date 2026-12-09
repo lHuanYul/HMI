@@ -63,11 +63,8 @@ export const Navbar: FC = () => {
           {/* Logo/Title */}
           <Link to='/' className='flex items-center min-w-0 mr-4 hover:opacity-80 transition-opacity'>
             <Wifi className='w-8 h-8 shrink-0 text-blue-500 mr-3' />
-            {/* 視窗變窄時只在「車輛 / 系統」之間換行，最多兩行
-                （用 flex-wrap：JSX 換行不會產生空白，inline-block 之間沒有斷行點） */}
-            <h1 className='flex flex-wrap text-2xl leading-tight font-bold own-text-gray-900'>
-              <span className='whitespace-nowrap'>車輛</span>
-              <span className='whitespace-nowrap'>系統</span>
+            <h1 className='whitespace-nowrap text-2xl leading-tight font-bold own-text-gray-900'>
+              系統
             </h1>
           </Link>
 

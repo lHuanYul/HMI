@@ -1786,6 +1786,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tokio",
  "tokio-serial",
+ "winapi",
 ]
 
 [[package]]

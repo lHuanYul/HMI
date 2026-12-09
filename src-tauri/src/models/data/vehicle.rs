@@ -1,22 +1,10 @@
 use std::{fs::File, io::Write, path::Path, u32};
-use super::motor::MotorData;
+use super::motor::{MotorData, MotorField};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MotorSide {
     Left,
     Right,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum RpmType {
-    Ref,
-    Fbk,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum IdqType {
-    Id,
-    Iq,
 }
 
 #[derive(Clone, Debug)] 
@@ -118,22 +106,7 @@ impl VehicleDatas {
         }
     }
 
-    pub fn motor_upd_rpm(&mut self, side: MotorSide, rpm_type: RpmType, tick: u32, val: f32)
-    {
-        if let Some(data) = self.get_or_create_data(tick)
-        {
-            let motor = match side {
-                MotorSide::Left => &mut data.motor_left,
-                MotorSide::Right => &mut data.motor_right,
-            };
-            match rpm_type {
-                RpmType::Ref => motor.upd_rpm_ref(val),
-                RpmType::Fbk => motor.upd_rpm_fbk(val),
-            }
-        }
-    }
-
-    pub fn motor_get_rpm(&self, side: MotorSide, rpm_type: RpmType, tick: u32) -> Option<f32>
+    fn find_data(&self, tick: u32) -> Option<&VehicleData>
     {
         let len = self.datas.len();
         if len == 0 { return None; }
@@ -141,34 +114,45 @@ impl VehicleDatas {
         let mut search_index = self.latest_index;
         for _ in 0..len {
             if self.datas[search_index].tick == tick {
-                let motor = match side {
-                    MotorSide::Left => &self.datas[search_index].motor_left,
-                    MotorSide::Right => &self.datas[search_index].motor_right,
-                };
-                return Some(match rpm_type {
-                    RpmType::Ref => motor.get_rpm_ref(),
-                    RpmType::Fbk => motor.get_rpm_fbk(),
-                });
+                return Some(&self.datas[search_index]);
             }
             search_index = if search_index == 0 { len - 1 } else { search_index - 1 };
         }
         None
     }
 
-    pub fn motor_upd_idq(&mut self, side: MotorSide, idq_type: IdqType, tick: u32, val: [f32; 5])
+    fn motor_mut(data: &mut VehicleData, side: MotorSide) -> &mut MotorData
     {
-        
+        match side {
+            MotorSide::Left => &mut data.motor_left,
+            MotorSide::Right => &mut data.motor_right,
+        }
+    }
+
+    /// 一次寫入整個 tick 的馬達資料（rpm / id / iq 的 ref 與 fbk）
+    pub fn motor_upd(&mut self, side: MotorSide, tick: u32, val: MotorData)
+    {
         if let Some(data) = self.get_or_create_data(tick)
         {
-            let motor = match side {
-                MotorSide::Left => &mut data.motor_left,
-                MotorSide::Right => &mut data.motor_right,
-            };
-            match idq_type {
-                IdqType::Id => motor.upd_foc_id(val),
-                IdqType::Iq => motor.upd_foc_iq(val),
-            }
+            *Self::motor_mut(data, side) = val;
         }
+    }
+
+    /// 只更新某個 tick 的單一欄位（給逐欄位送來的協定使用，例如 wscan）
+    pub fn motor_upd_field(&mut self, side: MotorSide, field: MotorField, tick: u32, val: f32)
+    {
+        if let Some(data) = self.get_or_create_data(tick)
+        {
+            Self::motor_mut(data, side).set(field, val);
+        }
+    }
+
+    pub fn motor_get(&self, side: MotorSide, tick: u32) -> Option<MotorData>
+    {
+        self.find_data(tick).map(|d| match side {
+            MotorSide::Left => d.motor_left,
+            MotorSide::Right => d.motor_right,
+        })
     }
 
     pub fn export_to_csv<P: AsRef<Path>>(&self, file_path: P) -> std::io::Result<()>
@@ -177,42 +161,36 @@ impl VehicleDatas {
         let mut file = File::create(file_path)?;
 
         // 寫入 CSV 標題列 (Header)
-        writeln!(file, "tick,left_rpm_ref,left_rpm_fbk,left_id,left_iq,right_rpm_ref,right_rpm_fbk,right_id,right_iq")?;
+        const FIELDS: [&str; 6] = ["rpm_ref", "rpm_fbk", "id_ref", "id_fbk", "iq_ref", "iq_fbk"];
+        let header: Vec<String> = std::iter::once("tick".to_string())
+            .chain(FIELDS.iter().map(|f| format!("left_{f}")))
+            .chain(FIELDS.iter().map(|f| format!("right_{f}")))
+            .collect();
+        writeln!(file, "{}", header.join(","))?;
 
         // 因為 datas 是「環形緩衝區」，資料在記憶體中的順序可能與時間相反。
         // 我們先過濾出真正有被寫入過的資料，並將其重新照時間排序。
         let mut valid_data: Vec<&VehicleData> = self.datas.iter()
-            .filter(|d| d.tick != u32::MAX) .collect();
+            .filter(|d| d.tick != u32::MAX).collect();
 
         // 依照時間戳 (tick) 排序，這樣 MATLAB 畫圖時 X 軸才會是順向的
         valid_data.sort_by_key(|d| d.tick);
 
         let fmt_val = |v: f32| -> String {
-            if v == f32::MAX {
+            if v == MotorData::EMPTY {
                 String::from("#N/A")
             } else {
                 v.to_string()
             }
         };
 
-        // 逐筆將數值寫入 CSV
+        // 逐筆將數值寫入 CSV，一個 tick 一列
         for data in valid_data {
-            let left_rpm_ref = data.motor_left.get_rpm_ref();
-            let left_rpm_fbk = data.motor_left.get_rpm_fbk();
-            let left_id = data.motor_left.get_foc_id();
-            let left_iq = data.motor_left.get_foc_iq();
-            writeln!(
-                file,
-                "{},{},{},{},{}\n,,,{},{}\n,,,{},{}\n,,,{},{}\n,,,{},{}",
-                data.tick,
-                fmt_val(left_rpm_ref),
-                fmt_val(left_rpm_fbk),
-                fmt_val(left_id[0]), fmt_val(left_iq[0]),
-                fmt_val(left_id[1]), fmt_val(left_iq[1]),
-                fmt_val(left_id[2]), fmt_val(left_iq[2]),
-                fmt_val(left_id[3]), fmt_val(left_iq[3]),
-                fmt_val(left_id[4]), fmt_val(left_iq[4])
-            )?;
+            let row: Vec<String> = std::iter::once(data.tick.to_string())
+                .chain(data.motor_left.as_array().into_iter().map(fmt_val))
+                .chain(data.motor_right.as_array().into_iter().map(fmt_val))
+                .collect();
+            writeln!(file, "{}", row.join(","))?;
         }
         Ok(())
     }

@@ -6,6 +6,8 @@ import { DataRouteConfig } from './DataPage';
 import { ConnectionRouteConfig } from './ConnectionPage';
 import { CanRouteConfig } from './CanPage';
 import { UiShowcaseRouteConfig } from './UiShowcase';
+import { MacroRouteConfig } from './MacroPage';
+import { ClockRouteConfig } from './ClockPage';
 
 /** 導覽列分頁設定 */
 interface NavRoute {
@@ -17,12 +19,14 @@ interface NavRoute {
 }
 
 const navRoutes: NavRoute[] = [
+  ClockRouteConfig,
+  MacroRouteConfig,
+  UiShowcaseRouteConfig,
   ConnectionRouteConfig,
   CanRouteConfig,
   ControlRouteConfig,
   DataRouteConfig,
   RoboticRouteConfig,
-  UiShowcaseRouteConfig,
 ];
 
 export * from './HomePage';
@@ -32,4 +36,6 @@ export * from './RoboticPage';
 export * from './ConnectionPage';
 export * from './CanPage';
 export * from './UiShowcase';
+export * from './MacroPage';
+export * from './ClockPage';
 export { navRoutes, type NavRoute };
