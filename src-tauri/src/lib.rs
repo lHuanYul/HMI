@@ -6,7 +6,7 @@ use std::{path::PathBuf, sync::{Arc, Mutex as SyncMutex}};
 use tokio::sync::{Mutex as AsyncMutex};
 use log::LevelFilter;
 use crate::models::{
-    directory_mod, log_mod, matlab_mod::{self}, input_macro,
+    directory_mod, log_mod, matlab_mod::{self}, input_macro, clock_window,
     data,
 };
 use crate::connection::{wscan, wsfdcan, wifi};
@@ -106,6 +106,12 @@ pub fn run() {
             input_macro::macro_load,
             input_macro::macro_list,
             input_macro::macro_delete,
+            clock_window::clock_float_set_locked,
+            clock_window::clock_float_get_locked,
+            clock_window::clock_fullscreen_start,
+            clock_window::clock_fullscreen_stop,
+            clock_window::clock_fullscreen_set_blackout,
+            clock_window::clock_fullscreen_active,
             // tauri_test_mod::mytest,
             // mcu_control_mod::cmd_send_spd_stop,
             // mcu_control_mod::cmd_send_spd_once,
@@ -117,28 +123,24 @@ pub fn run() {
         .on_window_event(on_window_event)
         .setup(|app| {
             setup(app.handle().clone());
+            clock_window::start_lock_watcher(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
-/// 浮動時鐘視窗的 label（定義在 tauri.conf.json）
-const CLOCK_FLOAT_LABEL: &str = "clock-float";
-
-/// 浮動時鐘顯示 / 隱藏時通知前端的事件（payload: bool）
-const CLOCK_FLOAT_EVENT: &str = "clock-float-visible";
-
 /// 視窗事件：浮動時鐘由前端手動開關，這裡只處理關閉
 fn on_window_event(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     match (window.label(), event) {
         // 主視窗關閉時整個程式結束（不然隱藏的浮動時鐘會讓程式繼續跑）
         ("main", WindowEvent::Destroyed) => app.exit(0),
+        (clock_window::FULL_LABEL, WindowEvent::Destroyed) => clock_window::on_full_destroyed(app),
         // 浮動時鐘被 Alt+F4 關掉時改成隱藏，之後還能再開
-        (CLOCK_FLOAT_LABEL, WindowEvent::CloseRequested { api, .. }) => {
+        (clock_window::FLOAT_LABEL, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             let _ = window.hide();
-            let _ = app.emit(CLOCK_FLOAT_EVENT, false);
+            let _ = app.emit(clock_window::FLOAT_VISIBLE_EVENT, false);
         }
         _ => {}
     }

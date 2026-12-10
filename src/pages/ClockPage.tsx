@@ -1,6 +1,7 @@
 import { useState, type FC } from 'react';
 import {
-  AlarmClock, Bell, BellOff, Clock, Hash, PictureInPicture2, Plus, Trash2, Volume2,
+  AlarmClock, Bell, BellOff, Clock, Hash, Lock, LockOpen, Maximize, PictureInPicture2, Plus, Trash2,
+  Volume2,
 } from 'lucide-react';
 import { ActionButton } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -13,8 +14,10 @@ import {
   addAlarm, nextRingTime, removeAlarm, testRing, updateAlarm, useAlarms, type Alarm,
 } from '@/hooks/useAlarms';
 import {
-  AnalogClock, LunarInfo, pad, setClockMode, setFloatClockVisible, setFloatOpacity, useClockMode,
-  useFloatClockVisible, useFloatOpacity, useNow, WEEKDAYS,
+  AnalogClock, LunarInfo, pad, setBlackout, setClockBrightness, setClockMode, setFloatClockVisible,
+  setFloatLocked, setFloatOpacity, startFullscreenClock, stopFullscreenClock, useBlackout,
+  useClockBrightness, useClockMode, useFloatClockVisible, useFloatLocked, useFloatOpacity,
+  useFullscreenActive, useNow, WEEKDAYS,
 } from '@/components/Clock';
 
 const ClockRouteConfig = {
@@ -131,6 +134,10 @@ const ClockPage: FC = () => {
   const analog = useClockMode() === 'analog';
   const floating = useFloatClockVisible();
   const opacity = useFloatOpacity();
+  const locked = useFloatLocked();
+  const fullscreen = useFullscreenActive();
+  const blackout = useBlackout();
+  const brightness = useClockBrightness();
   const sorted = [...alarms].sort((a, b) => a.time.localeCompare(b.time));
 
   return (
@@ -145,14 +152,28 @@ const ClockPage: FC = () => {
           {/* 時鐘 */}
           <Card>
             <CardHeader>
-              <CardTitle className='flex items-center justify-between'>
+              <CardTitle className='flex flex-wrap items-center justify-between gap-2'>
                 目前時間
-                <div className='flex gap-2'>
+                <div className='flex flex-wrap gap-2'>
                   <ActionButton
                     color={floating ? 'green' : 'gray'} className='px-2 py-1 text-sm'
                     onClick={() => setFloatClockVisible(!floating).catch(console.error)}
                   >
                     <PictureInPicture2 size={16} /> 浮動時鐘：{floating ? '開' : '關'}
+                  </ActionButton>
+                  <ActionButton
+                    color={locked ? 'orange' : 'gray'} className='px-2 py-1 text-sm'
+                    onClick={() => setFloatLocked(!locked).catch(console.error)}
+                    title='鎖定後浮動時鐘點擊穿透；鎖定中按住 Ctrl 移到時鐘上可暫時操作'
+                  >
+                    {locked ? <><Lock size={16} /> 已鎖定</> : <><LockOpen size={16} /> 未鎖定</>}
+                  </ActionButton>
+                  <ActionButton
+                    color={fullscreen ? 'green' : 'gray'} className='px-2 py-1 text-sm'
+                    onClick={() => (fullscreen ? stopFullscreenClock() : startFullscreenClock()).catch(console.error)}
+                    title='全螢幕時鐘，Esc 退出'
+                  >
+                    <Maximize size={16} /> 全螢幕
                   </ActionButton>
                   <ActionButton color='blue' className='px-2 py-1 text-sm' onClick={() => setClockMode(analog ? 'digital' : 'analog')}>
                     {analog ? <><Hash size={16} /> 數位時鐘</> : <><Clock size={16} /> 圓形時鐘</>}
@@ -183,6 +204,22 @@ const ClockPage: FC = () => {
                 />
                 <span className='w-10 text-right tabular-nums'>{opacity}%</span>
               </div>
+              <div className='flex w-full max-w-sm items-center gap-3 text-sm own-text-gray-600'>
+                <span className='shrink-0'>全螢幕時鐘亮度</span>
+                <input
+                  type='range' min={5} max={100} step={5} value={brightness}
+                  onChange={(e) => setClockBrightness(Number(e.target.value))}
+                  className='flex-1 accent-blue-500'
+                />
+                <span className='w-10 text-right tabular-nums'>{brightness}%</span>
+              </div>
+              <label className='flex w-full max-w-sm items-center gap-2 text-sm own-text-gray-600'>
+                <input
+                  type='checkbox' checked={blackout} className='accent-blue-500'
+                  onChange={(e) => setBlackout(e.target.checked).catch(console.error)}
+                />
+                全螢幕時副螢幕全黑
+              </label>
             </CardContent>
           </Card>
 

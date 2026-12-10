@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type FC } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { Window } from '@tauri-apps/api/window';
 import { getCalendarInfoCached } from '@/lib/calendar';
@@ -16,68 +17,160 @@ export function useNow() {
   return now;
 }
 
-// ─── 時鐘模式（數位 / 圓形），存在 localStorage，主視窗與浮動時鐘共用 ───
+// ─── localStorage 設定：同一視窗用 listener、其他視窗靠 storage 事件同步 ───
+
+function createSetting<T>(key: string, parse: (raw: string | null) => T, format: (v: T) => string) {
+  const listeners = new Set<() => void>();
+  // useSyncExternalStore 需要穩定的快照：raw 字串沒變就回傳同一個值
+  let lastRaw: string | null | undefined;
+  let lastVal: T;
+  const get = () => {
+    const raw = localStorage.getItem(key);
+    if (raw !== lastRaw) {
+      lastRaw = raw;
+      lastVal = parse(raw);
+    }
+    return lastVal;
+  };
+  const set = (v: T) => {
+    localStorage.setItem(key, format(v));
+    listeners.forEach((l) => l());
+  };
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === key) listener();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      listeners.delete(listener);
+      window.removeEventListener('storage', onStorage);
+    };
+  };
+  const use = () => useSyncExternalStore(subscribe, get);
+  return { get, set, use };
+}
+
+const percent = (fallback: number, min = 0) => (raw: string | null) => {
+  const v = Number(raw);
+  return raw !== null && Number.isFinite(v) ? Math.min(100, Math.max(min, v)) : fallback;
+};
+const clampPct = (min: number) => (v: number) => String(Math.round(Math.min(100, Math.max(min, v))));
 
 export type ClockMode = 'digital' | 'analog';
-const MODE_KEY = 'hmi-clock-mode';
-const modeListeners = new Set<() => void>();
 
-function readMode(): ClockMode {
-  return localStorage.getItem(MODE_KEY) === 'analog' ? 'analog' : 'digital';
+/** 時鐘模式（數位 / 圓形），主視窗、浮動、全螢幕共用 */
+const modeSetting = createSetting<ClockMode>(
+  'hmi-clock-mode',
+  (r) => (r === 'analog' ? 'analog' : 'digital'),
+  (v) => v,
+);
+export const useClockMode = modeSetting.use;
+export const setClockMode = modeSetting.set;
+
+/** 浮動時鐘背景不透明度 0–100 */
+const opacitySetting = createSetting('hmi-clock-float-opacity', percent(50), clampPct(0));
+export const useFloatOpacity = opacitySetting.use;
+export const setFloatOpacity = opacitySetting.set;
+
+/** 全螢幕時鐘亮度 5–100 */
+const brightnessSetting = createSetting('hmi-clock-brightness', percent(100, 5), clampPct(5));
+export const useClockBrightness = brightnessSetting.use;
+export const setClockBrightness = brightnessSetting.set;
+
+/** 全螢幕時副螢幕是否全黑 */
+const blackoutSetting = createSetting('hmi-clock-blackout', (r) => r !== '0', (v) => (v ? '1' : '0'));
+export const useBlackout = blackoutSetting.use;
+
+// ─── 後端狀態旗標：invoke 取初值、listen 事件更新 ───
+
+function useBackendFlag(getCmd: string, event: string) {
+  const [value, setValue] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    invoke<boolean>(getCmd)
+      .then((v) => alive && setValue(v))
+      .catch(console.error);
+    const un = listen<boolean>(event, (e) => setValue(e.payload));
+    return () => {
+      alive = false;
+      un.then((f) => f());
+    };
+  }, [getCmd, event]);
+  return value;
 }
 
-export function setClockMode(mode: ClockMode) {
-  localStorage.setItem(MODE_KEY, mode);
-  modeListeners.forEach((l) => l());
+// ─── 浮動時鐘：顯示開關、點擊穿透（鎖定） ───
+
+const FLOAT_LABEL = 'clock-float';
+const FLOAT_EVENT = 'clock-float-visible';
+const FLOAT_KEY = 'hmi-clock-float';
+const LOCK_KEY = 'hmi-clock-float-locked';
+
+/** 顯示 / 隱藏浮動時鐘，並通知所有視窗 */
+export async function setFloatClockVisible(visible: boolean) {
+  localStorage.setItem(FLOAT_KEY, visible ? '1' : '0');
+  const win = await Window.getByLabel(FLOAT_LABEL);
+  if (!win) return;
+  if (visible) {
+    await win.show();
+    await win.setAlwaysOnTop(true);
+  } else {
+    await win.hide();
+  }
+  await emit(FLOAT_EVENT, visible);
 }
 
-function subscribeMode(listener: () => void) {
-  modeListeners.add(listener);
-  // 其他視窗（浮動時鐘 / 主視窗）改了模式時，storage 事件會通知這邊
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === MODE_KEY) listener();
-  };
-  window.addEventListener('storage', onStorage);
-  return () => {
-    modeListeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
-  };
+/** 鎖定 = 滑鼠點擊穿透浮動時鐘（鎖定時按住 Ctrl 移到時鐘上可暫時操作） */
+export async function setFloatLocked(locked: boolean) {
+  localStorage.setItem(LOCK_KEY, locked ? '1' : '0');
+  await invoke('clock_float_set_locked', { locked });
 }
 
-export function useClockMode() {
-  return useSyncExternalStore(subscribeMode, readMode);
+export const useFloatLocked = () => useBackendFlag('clock_float_get_locked', 'clock-float-locked');
+
+/** 主視窗啟動時呼叫：還原上次的浮動時鐘開關與鎖定 */
+export function restoreFloatClock() {
+  if (localStorage.getItem(LOCK_KEY) === '1') setFloatLocked(true).catch(console.error);
+  if (localStorage.getItem(FLOAT_KEY) === '1') setFloatClockVisible(true).catch(console.error);
 }
 
-// ─── 浮動時鐘背景不透明度（0–100），存在 localStorage，跨視窗同步 ───
-
-const OPACITY_KEY = 'hmi-clock-float-opacity';
-const opacityListeners = new Set<() => void>();
-
-function readOpacity(): number {
-  const v = Number(localStorage.getItem(OPACITY_KEY));
-  return localStorage.getItem(OPACITY_KEY) !== null && Number.isFinite(v) ? v : 50;
+/** 浮動時鐘目前是否顯示 */
+export function useFloatClockVisible() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    Window.getByLabel(FLOAT_LABEL)
+      .then((w) => w?.isVisible())
+      .then((v) => alive && setVisible(!!v))
+      .catch(console.error);
+    const un = listen<boolean>(FLOAT_EVENT, (e) => {
+      setVisible(e.payload);
+      if (!e.payload) localStorage.setItem(FLOAT_KEY, '0'); // Alt+F4 關掉時
+    });
+    return () => {
+      alive = false;
+      un.then((f) => f());
+    };
+  }, []);
+  return visible;
 }
 
-export function setFloatOpacity(v: number) {
-  localStorage.setItem(OPACITY_KEY, String(Math.round(Math.min(100, Math.max(0, v)))));
-  opacityListeners.forEach((l) => l());
+// ─── 全螢幕時鐘：主螢幕顯示時鐘，副螢幕可全黑 ───
+
+export const startFullscreenClock = () =>
+  invoke('clock_fullscreen_start', { blackout: blackoutSetting.get() });
+
+export const stopFullscreenClock = () => invoke('clock_fullscreen_stop');
+
+/** 切換副螢幕全黑；全螢幕中會立即開 / 關黑畫面 */
+export async function setBlackout(on: boolean) {
+  blackoutSetting.set(on);
+  await invoke('clock_fullscreen_set_blackout', { on });
 }
 
-function subscribeOpacity(listener: () => void) {
-  opacityListeners.add(listener);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === OPACITY_KEY) listener();
-  };
-  window.addEventListener('storage', onStorage);
-  return () => {
-    opacityListeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
-  };
-}
-
-export function useFloatOpacity() {
-  return useSyncExternalStore(subscribeOpacity, readOpacity);
-}
+export const useFullscreenActive = () =>
+  useBackendFlag('clock_fullscreen_active', 'clock-fullscreen');
 
 // ─── 農曆 / 節氣 / 節日 ───
 
@@ -104,52 +197,6 @@ export const LunarInfo: FC<{ now: Date; light?: boolean; compact?: boolean }> = 
     </div>
   );
 };
-
-// ─── 浮動時鐘開關（手動），狀態記在 localStorage，下次啟動 HMI 會還原 ───
-
-const FLOAT_LABEL = 'clock-float';
-const FLOAT_EVENT = 'clock-float-visible';
-const FLOAT_KEY = 'hmi-clock-float';
-
-/** 顯示 / 隱藏浮動時鐘，並通知所有視窗 */
-export async function setFloatClockVisible(visible: boolean) {
-  localStorage.setItem(FLOAT_KEY, visible ? '1' : '0');
-  const win = await Window.getByLabel(FLOAT_LABEL);
-  if (!win) return;
-  if (visible) {
-    await win.show();
-    await win.setAlwaysOnTop(true);
-  } else {
-    await win.hide();
-  }
-  await emit(FLOAT_EVENT, visible);
-}
-
-/** 主視窗啟動時呼叫：上次開著就重新顯示 */
-export function restoreFloatClock() {
-  if (localStorage.getItem(FLOAT_KEY) === '1') setFloatClockVisible(true).catch(console.error);
-}
-
-/** 浮動時鐘目前是否顯示 */
-export function useFloatClockVisible() {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    Window.getByLabel(FLOAT_LABEL)
-      .then((w) => w?.isVisible())
-      .then((v) => alive && setVisible(!!v))
-      .catch(console.error);
-    const un = listen<boolean>(FLOAT_EVENT, (e) => {
-      setVisible(e.payload);
-      if (!e.payload) localStorage.setItem(FLOAT_KEY, '0'); // Alt+F4 關掉時
-    });
-    return () => {
-      alive = false;
-      un.then((f) => f());
-    };
-  }, []);
-  return visible;
-}
 
 // ─── 時鐘外觀 ───
 

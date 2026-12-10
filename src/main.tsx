@@ -3,16 +3,20 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import FloatClock from './components/FloatClock.tsx'
+import FullscreenClock, { BlackScreen } from './components/FullscreenClock.tsx'
 import { restoreFloatClock } from './components/Clock.tsx'
 
-// 浮動時鐘視窗（tauri.conf.json 的 clock-float）以 ?float=clock 載入，只畫時鐘
-const isFloatClock = new URLSearchParams(window.location.search).get('float') === 'clock'
+// 時鐘相關視窗以 ?float=... 載入，只畫時鐘：
+// clock（浮動時鐘）、full（全螢幕時鐘）、black（副螢幕黑畫面）
+const float = new URLSearchParams(window.location.search).get('float')
 
-// 主視窗啟動時，上次浮動時鐘開著就重新顯示
-if (!isFloatClock) restoreFloatClock()
+// 主視窗啟動時，還原上次浮動時鐘的開關與鎖定
+if (!float) restoreFloatClock()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    {isFloatClock ? <FloatClock /> : <App />}
-  </StrictMode>,
-)
+const root =
+  float === 'clock' ? <FloatClock /> :
+  float === 'full' ? <FullscreenClock /> :
+  float === 'black' ? <BlackScreen /> :
+  <App />
+
+createRoot(document.getElementById('root')!).render(<StrictMode>{root}</StrictMode>)
