@@ -4,6 +4,7 @@ import CANConsole from '@/components/SerialPort';
 import FdCANConnect from '@/components/SerialPort/fdcanConnect';
 import FdCANDeviceConfig from '@/components/SerialPort/fdcanDeviceConfig';
 import FdCANLog from '@/components/SerialPort/fdcanLog';
+import F32Converter from '@/components/SerialPort/f32Converter';
 import type { ConnectionName } from '@/hooks/useConnectionStatus';
 import { type WebCANConsoleProps } from '@/types';
 
@@ -37,6 +38,8 @@ const CanPage: FC<WebCANConsoleProps> = (props) => {
           </div>
           <FdCANLog />
         </div>
+
+        <F32Converter />
       </div>
     </div>
   );

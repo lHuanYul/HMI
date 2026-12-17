@@ -1,5 +1,6 @@
 import { type FC } from 'react';
 import DataP from '../components/DataP';
+import { MotorChart } from '../components/DataP/MotorChart';
 import type { WebSocketHook } from 'react-use-websocket/dist/lib/types';
 import type { DataReceiveStore, DataStatisticsStore } from '@/types/DataStatsStore';
 import { Database } from 'lucide-react';
@@ -24,6 +25,7 @@ const DataPage: FC<DataPageProps> = (props) => {
           <p className='own-text-gray-600'>即時監控從ESP32車輛接收的馬達數據和系統狀態</p>
         </div>
 
+        <MotorChart />
         <DataP {...props} />
       </div>
     </div>
