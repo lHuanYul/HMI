@@ -12,9 +12,7 @@ use crate::{log_err, log_ok};
 use tauri::{AppHandle, Manager, Emitter};
 use crate::{
     connection::{emit_connection_status, ConnectionStatus},
-    models::{
-        data::{motor::MotorData, vehicle::MotorSide},
-    },
+    data::{motor::MotorData, vehicle::MotorSide},
     GlobalState
 };
 

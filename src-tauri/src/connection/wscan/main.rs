@@ -10,7 +10,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, Emitter};
 use crate::{
     connection::serial_port::SerialPortManager,
-    models::data::{motor::MotorField, vehicle::MotorSide},
+    data::{motor::MotorField, vehicle::MotorSide},
     GlobalState
 };
 

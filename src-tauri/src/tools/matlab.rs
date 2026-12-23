@@ -3,7 +3,7 @@ use libc::{c_char, c_double, c_int};
 use log::{debug, error, info, warn};
 use tauri::{AppHandle, Manager};
 use std::{error::Error, ffi::{c_void, CStr, CString}, path::Path, ptr};
-use crate::{log_err, log_ok, models::directory_mod::{create_file, path_to_string}, GlobalState};
+use crate::{log_err, log_ok, app::directory::{create_file, path_to_string}, GlobalState};
 
 pub const MATLAB_LIBENG_DLL_PATH: &str = "C:/Program Files/MATLAB/R2024b/bin/win64/libeng.dll";
 const MATLAB_LIBMX_DLL_PATH: &str = "C:/Program Files/MATLAB/R2024b/bin/win64/libmx.dll";

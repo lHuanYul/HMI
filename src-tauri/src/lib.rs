@@ -1,20 +1,16 @@
-pub mod models;
+pub mod app;
 pub mod connection;
+#[path = "data/main.rs"]
+pub mod data;
+pub mod tools;
 
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 use std::{path::PathBuf, sync::{Arc, Mutex as SyncMutex}};
 use tokio::sync::{Mutex as AsyncMutex};
 use log::LevelFilter;
-use crate::models::{
-    directory_mod, log_mod, matlab_mod::{self}, input_macro, clock_window, tray_mod,
-    data,
-};
-use crate::connection::{wscan, wsfdcan, wifi, mill};
-// use crate::models::{
-//     loop_cmd_mod, map_mod, 
-//     mcu_control_mod, mcu_store_mod, plotter_mod::{self}, tauri_test_mod,
-//     uart_packet_mod,
-// };
+use crate::app::{clock_window, directory, logger, tray};
+use crate::connection::{wifi, wscan, wsfdcan};
+use crate::tools::{input_macro, matlab, mill};
 
 /// 本程式的 log 等級：開發版 Debug，正式版 Info
 /// 需要看每一筆 CAN 封包時改成 LevelFilter::Trace
@@ -33,40 +29,30 @@ pub struct GlobalState {
     pub wscan_manager:              AsyncMutex<wscan::WSCanManager>,
     pub wsfdcan_manager:            AsyncMutex<wsfdcan::WSFdCanManager>,
     pub vehicle_data:               AsyncMutex<data::vehicle::VehicleDatas>,
-    pub matlab_engine:              SyncMutex <matlab_mod::MatlabEngine>,
+    pub matlab_engine:              SyncMutex <matlab::MatlabEngine>,
     pub wifi_manager:               AsyncMutex<wifi::WifiAsyncManager>,
     pub wifi_tcp_receive_buffer:    AsyncMutex<wifi::WifiTrceBuffer>,
     pub wifi_tcp_transmit_buffer:   AsyncMutex<wifi::WifiTrceBuffer>,
     pub wifi_udp_receive_buffer:    AsyncMutex<wifi::WifiTrceBuffer>,
     pub wifi_udp_transmit_buffer:   AsyncMutex<wifi::WifiTrceBuffer>,
     pub input_macro:                Arc<input_macro::InputMacro>,
-
-    // pub uart_receive_buffer:        AsyncMutex<uart_packet_mod::UartTransceiveBuffer>,
-    // pub uart_transmit_buffer:       AsyncMutex<uart_packet_mod::UartTransceiveBuffer>,
-    // pub store_datas:                AsyncMutex<mcu_store_mod::DataStore>,
-    // pub rand_datas:                 AsyncMutex<plotter_mod::ChartRandDatas>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    log_mod::init();
+    logger::init();
     let global_state = GlobalState {
         root_path:                  SyncMutex ::new(PathBuf::new()),
         wscan_manager:              AsyncMutex::new(wscan::WSCanManager::new(20, 20)),
         wsfdcan_manager:            AsyncMutex::new(wsfdcan::WSFdCanManager::new(20, 20)),
         vehicle_data:               AsyncMutex::new(data::vehicle::VehicleDatas::new(6000)),
-        matlab_engine:              SyncMutex ::new(matlab_mod::MatlabEngine::new()),
+        matlab_engine:              SyncMutex ::new(matlab::MatlabEngine::new()),
         wifi_manager:               AsyncMutex::new(wifi::WifiAsyncManager::new()),
         wifi_tcp_receive_buffer:    AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_TCP_PACKET_MAX_SIZE)),
         wifi_tcp_transmit_buffer:   AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_TCP_PACKET_MAX_SIZE)),
         wifi_udp_receive_buffer:    AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_UDP_PACKET_MAX_SIZE)),
         wifi_udp_transmit_buffer:   AsyncMutex::new(wifi::WifiTrceBuffer::new(wifi::WIFI_BUFFER_SLOTS, wifi::WIFI_UDP_PACKET_MAX_SIZE)),
         input_macro:                Arc::new(input_macro::InputMacro::new()),
-
-        // uart_receive_buffer:        AsyncMutex::new(uart_packet_mod::UartTransceiveBuffer::new(10)),
-        // uart_transmit_buffer:       AsyncMutex::new(uart_packet_mod::UartTransceiveBuffer::new(10)),
-        // store_datas:                AsyncMutex::new(mcu_store_mod::DataStore::new(100)),
-        // rand_datas:                 AsyncMutex::new(plotter_mod::ChartRandDatas::new_rand("temp", "disp", 100)),
     };
     
     tauri::Builder::default()
@@ -90,10 +76,10 @@ pub fn run() {
             wifi::wifi_check_open,
             wifi::wifi_transmit,
             mill::mill_request,
-            matlab_mod::matlab_available,
-            matlab_mod::matlab_check_open,
-            matlab_mod::matlab_connect,
-            matlab_mod::matlab_disconnect,
+            matlab::matlab_available,
+            matlab::matlab_check_open,
+            matlab::matlab_connect,
+            matlab::matlab_disconnect,
             input_macro::macro_status,
             input_macro::macro_summary,
             input_macro::macro_record_start,
@@ -114,19 +100,12 @@ pub fn run() {
             clock_window::clock_fullscreen_stop,
             clock_window::clock_fullscreen_set_blackout,
             clock_window::clock_fullscreen_active,
-            // tauri_test_mod::mytest,
-            // mcu_control_mod::cmd_send_spd_stop,
-            // mcu_control_mod::cmd_send_spd_once,
-            // mcu_control_mod::cmd_send_spd_start,
-            // map_mod::map_load,
-            // map_mod::map_save,
-            // plotter_mod::chart_generate,
         ])
         .on_window_event(on_window_event)
         .setup(|app| {
             setup(app.handle().clone());
             clock_window::start_lock_watcher(app.handle().clone());
-            tray_mod::setup(app.handle())?;
+            tray::setup(app.handle())?;
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -155,6 +134,5 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 fn setup(app: AppHandle) {
-    directory_mod::setup(app.clone());
-    // loop_cmd_mod::setup(app);
+    directory::setup(app);
 }

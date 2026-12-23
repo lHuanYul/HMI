@@ -32,16 +32,16 @@ Tauri 2 + React 19 + TypeScript + Vite 的 Windows 桌面 HMI，用來透過 CAN
 - `main.rs` 只呼叫 `hmi_lib::run()`；真正的入口在 `lib.rs`。
 - `lib.rs` 定義 `GlobalState`（透過 `.manage()` 註冊），所有長駐狀態都放在這裡：`wscan_manager`、`wsfdcan_manager`、`vehicle_data`（`VehicleDatas`，6000 筆環形資料）、`matlab_engine`、`wifi_manager` 與 TCP/UDP 收發緩衝。I/O 用的狀態包 `tokio::sync::Mutex`；`root_path` 和 `matlab_engine` 包 `std::sync::Mutex`。
 - **新增 Tauri command 時**，要在 `lib.rs` 的 `generate_handler![...]` 註冊，前端用 `invoke("<snake_case 名稱>", { camelCase 參數 })` 呼叫。
-- 模組佈局：資料夾模組用 `main.rs` 而非 `mod.rs`，並在父層 `mod.rs` 以 `#[path = "xxx/main.rs"]` 引入（例如 `connection/wsfdcan/main.rs`、`models/data/main.rs`）。新增資料夾模組時照這個慣例。
+- 模組佈局：資料夾模組用 `main.rs` 而非 `mod.rs`，並在父層 `mod.rs` 以 `#[path = "xxx/main.rs"]` 引入（例如 `connection/wsfdcan/main.rs`；頂層的 `data/main.rs` 則在 `lib.rs` 以 `#[path]` 引入）。新增資料夾模組時照這個慣例。
+- 頂層模組：`app/`（工作目錄 `directory`、`logger`、系統匣 `tray`、`clock_window`）、`connection/`（車輛通訊）、`data/`（車輛資料 `motor` / `vehicle`）、`tools/`（`input_macro`、`matlab`、`mill` 暖氣 HTTP 代理）。
 - `connection/`：
   - `wscan/`：USB 轉 CAN 序列埠，固定 20 bytes 封包（`0xAA 0x55` 開頭，最後一 byte 是 checksum）。
   - `wsfdcan/`：ZLG ControlCANFD 裝置；`ffi.rs` 是 C 介面，`zcan.rs` 是封裝。
   - `wifi.rs`：TCP/UDP，tokio 背景任務透過 `watch` channel 關閉。
   - `mod.rs`：`emit_connection_status()` 發送 `connection-status` 事件，前端導覽列的連線燈號依此變色（connected / disconnected / lost）。
 - CAN 收發用 `std::thread` 背景執行緒，收到的 frame 解碼後寫入 `vehicle_data`（`blocking_lock`），再用 `app.emit("wscan-response" | "wsfdcan-response", ...)` 推給前端。
-- `models/matlab_mod.rs` 在執行期用 `libloading` 動態載入 MATLAB R2024b Engine（路徑寫死在 `C:/Program Files/MATLAB/R2024b/...`）；找不到時優雅停用。
-- `models/log_mod.rs`：`fern` logger，並提供 `log_ok!` / `log_err!` 巨集。等級由 `lib.rs` 的 `DEFAULT_LOG_LEVEL` 控制（要看逐筆 CAN 封包時改成 `Trace`）。
-- `models/unused/` 和 `lib.rs` 裡被註解掉的項目是舊程式（UART、map、plotter 等），沒有被編譯，除非要求否則不要動。
+- `tools/matlab.rs` 在執行期用 `libloading` 動態載入 MATLAB R2024b Engine（路徑寫死在 `C:/Program Files/MATLAB/R2024b/...`）；找不到時優雅停用。
+- `app/logger.rs`：`fern` logger，並提供 `log_ok!` / `log_err!` 巨集。等級由 `lib.rs` 的 `DEFAULT_LOG_LEVEL` 控制（要看逐筆 CAN 封包時改成 `Trace`）。
 - 執行期產生的檔案寫在工作目錄下的 `generate/`、`__data_gen/`（已被 git 與 Vite watch 忽略）。
 
 ### React 前端（`src/`）
