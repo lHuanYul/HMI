@@ -40,6 +40,12 @@
     ],
     "security": {
       "csp": null
+    },
+    "trayIcon": {
+      "id": "main-tray",
+      "iconPath": "icons/32x32.png",
+      "tooltip": "HMI",
+      "showMenuOnLeftClick": false
     }
   },
   "bundle": {

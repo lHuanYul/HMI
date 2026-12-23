@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FC } from 'react';
+import { usePersistentState } from '@/hooks/usePersistentState';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
@@ -76,9 +77,10 @@ const MacroPage: FC = () => {
   });
   const [summary, setSummary] = useState<MacroSummary | null>(null);
   const [savedList, setSavedList] = useState<string[]>([]);
-  const [name, setName] = useState('');
-  const [speed, setSpeed] = useState('1');
-  const [repeat, setRepeat] = useState('1');
+  // 名稱、速度、次數存在 localStorage：切頁或重開程式後保留
+  const [name, setName] = usePersistentState('hmi-macro-name', '');
+  const [speed, setSpeed] = usePersistentState('hmi-macro-speed', '1');
+  const [repeat, setRepeat] = usePersistentState('hmi-macro-repeat', '1');
   const [message, setMessage] = useState('');
   const [hotkeys, setHotkeys] = useState<MacroHotkeys>({ record: 'F9', play: 'F10', choices: [] });
   const [liveInputs, setLiveInputs] = useState<LiveInput[]>([]);

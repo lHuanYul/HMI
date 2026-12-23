@@ -6,6 +6,7 @@ pub mod wscan;
 pub mod wsfdcan;
 
 pub mod wifi;
+pub mod mill;
 
 use log::error;
 use serde::Serialize;

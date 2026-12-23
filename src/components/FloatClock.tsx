@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FC, type MouseEvent, type WheelEvent } from 'react';
-import { getCurrentWindow, Window } from '@tauri-apps/api/window';
-import { LogicalSize } from '@tauri-apps/api/dpi';
+import { availableMonitors, getCurrentWindow, Window } from '@tauri-apps/api/window';
+import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi';
 import { Lock, LockOpen, X } from 'lucide-react';
 import {
   AnalogClock, LunarInfo, pad, setClockMode, setFloatClockVisible, setFloatLocked, setFloatOpacity,
@@ -16,6 +16,27 @@ const SCALE_KEY = 'hmi-clock-float-scale';
 const MIN_SCALE = 0.5;
 const MAX_SCALE = 4;
 const clampScale = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
+
+const POS_KEY = 'hmi-clock-float-pos';
+
+/** 還原上次的視窗位置（實體像素）；該位置已不在任何螢幕內（例如拔掉外接螢幕）就不動 */
+async function restorePosition() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(POS_KEY) ?? 'null');
+    if (typeof saved?.x !== 'number' || typeof saved?.y !== 'number') return;
+    const monitors = await availableMonitors();
+    const onScreen = monitors.some(
+      (m) =>
+        saved.x >= m.position.x &&
+        saved.y >= m.position.y &&
+        saved.x < m.position.x + m.size.width - 20 &&
+        saved.y < m.position.y + m.size.height - 20,
+    );
+    if (onScreen) await getCurrentWindow().setPosition(new PhysicalPosition(saved.x, saved.y));
+  } catch (e) {
+    console.error(e);
+  }
+}
 
 function readScale() {
   const v = Number(localStorage.getItem(SCALE_KEY));
@@ -59,6 +80,17 @@ const FloatClock: FC = () => {
     applySize(scaleRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
+
+  // 還原上次位置，之後每次移動都記住
+  useEffect(() => {
+    restorePosition();
+    const unlisten = getCurrentWindow().onMoved(({ payload }) => {
+      localStorage.setItem(POS_KEY, JSON.stringify({ x: payload.x, y: payload.y }));
+    });
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, []);
 
   // 使用者拖拉調整視窗大小 → 反推縮放倍率並記住
   useEffect(() => {

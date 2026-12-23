@@ -6,10 +6,10 @@ use std::{path::PathBuf, sync::{Arc, Mutex as SyncMutex}};
 use tokio::sync::{Mutex as AsyncMutex};
 use log::LevelFilter;
 use crate::models::{
-    directory_mod, log_mod, matlab_mod::{self}, input_macro, clock_window,
+    directory_mod, log_mod, matlab_mod::{self}, input_macro, clock_window, tray_mod,
     data,
 };
-use crate::connection::{wscan, wsfdcan, wifi};
+use crate::connection::{wscan, wsfdcan, wifi, mill};
 // use crate::models::{
 //     loop_cmd_mod, map_mod, 
 //     mcu_control_mod, mcu_store_mod, plotter_mod::{self}, tauri_test_mod,
@@ -82,12 +82,14 @@ pub fn run() {
             wsfdcan::wsfdcan_check_open,
             wsfdcan::wsfdcan_open,
             wsfdcan::wsfdcan_close,
+            wsfdcan::wsfdcan_reset,
             wsfdcan::wsfdcan_send,
             wsfdcan::wsfdcan_reset_data,
             wifi::wifi_start,
             wifi::wifi_stop,
             wifi::wifi_check_open,
             wifi::wifi_transmit,
+            mill::mill_request,
             matlab_mod::matlab_available,
             matlab_mod::matlab_check_open,
             matlab_mod::matlab_connect,
@@ -124,6 +126,7 @@ pub fn run() {
         .setup(|app| {
             setup(app.handle().clone());
             clock_window::start_lock_watcher(app.handle().clone());
+            tray_mod::setup(app.handle())?;
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -133,7 +136,12 @@ pub fn run() {
 fn on_window_event(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     match (window.label(), event) {
-        // 主視窗關閉時整個程式結束（不然隱藏的浮動時鐘會讓程式繼續跑）
+        // 主視窗按 X 時隱藏到系統匣，從系統匣選單「結束」才真正關閉程式
+        ("main", WindowEvent::CloseRequested { api, .. }) => {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+        // 主視窗被銷毀時整個程式結束（不然隱藏的浮動時鐘會讓程式繼續跑）
         ("main", WindowEvent::Destroyed) => app.exit(0),
         (clock_window::FULL_LABEL, WindowEvent::Destroyed) => clock_window::on_full_destroyed(app),
         // 浮動時鐘被 Alt+F4 關掉時改成隱藏，之後還能再開

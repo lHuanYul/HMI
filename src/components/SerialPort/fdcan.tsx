@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { usePersistentState } from "@/hooks/usePersistentState";
 import { invoke } from "@tauri-apps/api/core";
 import { ActionButton } from "@/components/ui/button";
 import { useConnectionStatuses } from "@/hooks/useConnectionStatus";
@@ -42,6 +42,23 @@ const toBytes = (text: string) => {
 const fromBytes = (bytes: string[]) =>
   bytes.filter((b) => b !== "").map((b) => b.padStart(2, "0")).join(" ");
 
+const defaultRows = (): CanRow[] => [
+  { id: COMMAND_OPTIONS[0].id, bytes: toBytes(COMMAND_OPTIONS[0].value) },
+  ...Array.from({ length: ROW_COUNT - 1 }, () => ({ id: "", bytes: toBytes("") })),
+];
+
+/** 檢查 localStorage 讀回的列資料格式（舊版或損毀的資料改用預設值） */
+const isCanRows = (v: unknown): v is CanRow[] =>
+  Array.isArray(v) &&
+  v.length === ROW_COUNT &&
+  v.every(
+    (r) =>
+      typeof r?.id === "string" &&
+      Array.isArray(r.bytes) &&
+      r.bytes.length === DATA_BYTES &&
+      r.bytes.every((b: unknown) => typeof b === "string"),
+  );
+
 /**
  * CAN 頁：送出指令、收發紀錄、RST、CSV
  * 裝置的 Conn / Disc 在同頁上方（fdcanConnect.tsx）
@@ -54,15 +71,14 @@ const FdCANConsole = () =>
   const listenOnly = useCanDeviceConfig().mode === "listenOnly";
   const canSend = isOpen && !listenOnly;
   // 自發自收：送出的幀自己也會收到，出現在收發紀錄的 [RX]
-  const [selfReceive, setSelfReceive] = useState(false);
+  const [selfReceive, setSelfReceive] = usePersistentState("hmi-can-self-receive", false);
   // 輸入列：每列一組 ID + Datas（每格一個位元組，格子可以留空）
   // 第一列預設帶入第一個常用指令，其餘空白
-  const [rows, setRows] = useState<CanRow[]>(() => [
-    { id: COMMAND_OPTIONS[0].id, bytes: toBytes(COMMAND_OPTIONS[0].value) },
-    ...Array.from({ length: ROW_COUNT - 1 }, () => ({ id: "", bytes: toBytes("") })),
-  ]);
+  // 存在 localStorage：切到其他頁再回來、或重開程式，輸入的指令都保留
+  const [rows, setRows] = usePersistentState<CanRow[]>("hmi-can-rows", defaultRows, isCanRows);
   // 目前選取的列（最後點過的列），下方的指令選擇會套用到這一列
-  const [activeRow, setActiveRow] = useState(0);
+  const [storedActive, setActiveRow] = usePersistentState("hmi-can-active-row", 0);
+  const activeRow = Number.isInteger(storedActive) && storedActive >= 0 && storedActive < ROW_COUNT ? storedActive : 0;
   const activeMsg = fromBytes(rows[activeRow].bytes);
   const matchedOption = COMMAND_OPTIONS.find(
     (opt) => opt.value === activeMsg && opt.id === rows[activeRow].id

@@ -5,7 +5,7 @@ import { Car } from 'lucide-react';
 
 const ControlRouteConfig = {
   key: 'control',
-  label: '車輛控制',
+  label: '車輛',
   icon: Car,
 };
 

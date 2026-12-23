@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { usePersistentState } from "@/hooks/usePersistentState";
 import { Binary, Copy } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ActionButton } from "@/components/ui/button";
@@ -19,7 +19,7 @@ function toF32BeHex(text: string): string | null {
 
 /** 數值 → f32 (big-endian) 十六進位，方便填入 CAN-FD 指令資料 */
 const F32Converter = () => {
-  const [input, setInput] = useState("");
+  const [input, setInput] = usePersistentState("hmi-can-f32-input", "");
   const hex = toF32BeHex(input);
   // f32 精度有限，顯示實際存成 f32 後的值
   const stored = hex === null ? null : Math.fround(Number(input));

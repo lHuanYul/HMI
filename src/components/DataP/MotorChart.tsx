@@ -1,7 +1,14 @@
 import { useEffect, useRef, type FC } from 'react';
 import * as echarts from 'echarts';
 import { Download, FileSpreadsheet, ImageDown } from 'lucide-react';
-import { MOTOR_HISTORY_MS, clearMotorHistory, useMotorHistory, type MotorSample } from '@/hooks/useMotorHistory';
+import {
+  MOTOR_CAN_ID,
+  MOTOR_HISTORY_MS,
+  clearMotorHistory,
+  useMotorHistory,
+  type MotorSample,
+  type MotorSide,
+} from '@/hooks/useMotorHistory';
 import { useTheme } from '@/hooks/useTheme';
 import { fileTimestamp, saveBlob } from '@/utils/saveFile';
 import { ActionButton } from '../ui/button';
@@ -47,10 +54,17 @@ const CHARTS: ChartDef[] = [
 
 const X_NAME = '時間 (s)';
 
+const SIDE_LABEL: Record<MotorSide, string> = { left: '左馬達', right: '右馬達' };
+
 type ChartStyle = 'light' | 'dark' | 'excel';
 
 /** 產生圖表設定；坐標軸名稱與圖例都放在圖的下方 / 左側（同 Excel 版面） */
-function buildOption(def: ChartDef, samples: MotorSample[], style: ChartStyle): echarts.EChartsOption {
+function buildOption(
+  side: MotorSide,
+  def: ChartDef,
+  samples: MotorSample[],
+  style: ChartStyle,
+): echarts.EChartsOption {
   const excel = style === 'excel';
   const now = samples.length ? samples[samples.length - 1].t : Date.now();
   const text = excel ? '#595959' : style === 'dark' ? '#d1d5db' : '#374151';
@@ -65,7 +79,7 @@ function buildOption(def: ChartDef, samples: MotorSample[], style: ChartStyle): 
     backgroundColor: excel ? '#FFFFFF' : 'transparent',
     textStyle: { fontFamily },
     title: {
-      text: excel ? def.imageTitle : def.title,
+      text: excel ? `${SIDE_LABEL[side]}${def.imageTitle}` : def.title,
       left: excel ? 'center' : 8,
       top: excel ? 12 : 4,
       textStyle: { color: excel ? '#595959' : text, fontSize: excel ? 22 : 14, fontWeight: excel ? 'normal' : 'bold', fontFamily },
@@ -114,7 +128,7 @@ function buildOption(def: ChartDef, samples: MotorSample[], style: ChartStyle): 
 }
 
 /** 以 Excel 圖表樣式（白底）離屏繪製並存成 PNG */
-async function saveChartImage(def: ChartDef, samples: MotorSample[]) {
+async function saveChartImage(side: MotorSide, def: ChartDef, samples: MotorSample[]) {
   const width = 960;
   const height = 540;
   const el = document.createElement('div');
@@ -122,10 +136,10 @@ async function saveChartImage(def: ChartDef, samples: MotorSample[]) {
   document.body.appendChild(el);
   const chart = echarts.init(el, null, { renderer: 'canvas', width, height });
   try {
-    chart.setOption(buildOption(def, samples, 'excel'));
+    chart.setOption(buildOption(side, def, samples, 'excel'));
     const url = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' });
     const blob = await (await fetch(url)).blob();
-    await saveBlob(`motor_${def.key}_${fileTimestamp()}.png`, blob, 'PNG 圖片', '.png');
+    await saveBlob(`motor_${side}_${def.key}_${fileTimestamp()}.png`, blob, 'PNG 圖片', '.png');
   } finally {
     chart.dispose();
     el.remove();
@@ -133,7 +147,7 @@ async function saveChartImage(def: ChartDef, samples: MotorSample[]) {
 }
 
 /** 輸出 CSV：一列一幀，time_s 為相對最後一筆的秒數 */
-function saveCsv(samples: MotorSample[]) {
+function saveCsv(side: MotorSide, samples: MotorSample[]) {
   const now = samples.length ? samples[samples.length - 1].t : 0;
   const header = 'time_s,tick,rpm_ref,rpm_fbk,id_ref,id_fbk,iq_ref,iq_fbk';
   const rows = samples.map((d) =>
@@ -141,11 +155,16 @@ function saveCsv(samples: MotorSample[]) {
   );
   // 加 BOM 讓 Excel 正確判斷 UTF-8
   const blob = new Blob(['﻿' + [header, ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  return saveBlob(`motor_${fileTimestamp()}.csv`, blob, 'CSV 檔案', '.csv');
+  return saveBlob(`motor_${side}_${fileTimestamp()}.csv`, blob, 'CSV 檔案', '.csv');
 }
 
 /** 單張折線圖：x 軸為最近 60 秒 */
-const LineChart: FC<{ def: ChartDef; samples: MotorSample[]; dark: boolean }> = ({ def, samples, dark }) => {
+const LineChart: FC<{ side: MotorSide; def: ChartDef; samples: MotorSample[]; dark: boolean }> = ({
+  side,
+  def,
+  samples,
+  dark,
+}) => {
   const elRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
@@ -164,8 +183,10 @@ const LineChart: FC<{ def: ChartDef; samples: MotorSample[]; dark: boolean }> = 
   }, []);
 
   useEffect(() => {
-    chartRef.current?.setOption(buildOption(def, samples, dark ? 'dark' : 'light'), { lazyUpdate: true });
-  }, [def, samples, dark]);
+    chartRef.current?.setOption(buildOption(side, def, samples, dark ? 'dark' : 'light'), {
+      lazyUpdate: true,
+    });
+  }, [side, def, samples, dark]);
 
   return (
     <div className='relative'>
@@ -173,7 +194,7 @@ const LineChart: FC<{ def: ChartDef; samples: MotorSample[]; dark: boolean }> = 
         className='absolute right-1 top-0 z-10 h-7 px-2 text-sm'
         color='blue'
         disabled={samples.length === 0}
-        onClick={() => saveChartImage(def, samples)}
+        onClick={() => saveChartImage(side, def, samples)}
         title='以 Excel 圖表樣式（白底）存成 PNG'
       >
         <ImageDown className='h-4 w-4' />
@@ -184,29 +205,28 @@ const LineChart: FC<{ def: ChartDef; samples: MotorSample[]; dark: boolean }> = 
   );
 };
 
-/** 0x100 左馬達 rpm / dq 電流即時圖（20Hz，保留 60 秒） */
-export const MotorChart: FC = () => {
-  const samples = useMotorHistory();
-  const [mode] = useTheme();
-  const dark =
-    mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+/** 單顆馬達：轉速在上、dq 軸電流在下 */
+const MotorPanel: FC<{ side: MotorSide; dark: boolean }> = ({ side, dark }) => {
+  const samples = useMotorHistory(side);
   const last = samples[samples.length - 1];
+  const label = SIDE_LABEL[side];
+  const canId = `0x${MOTOR_CAN_ID[side].toString(16).toUpperCase()}`;
 
   return (
-    <div className='mb-6 rounded-lg border own-bg-white p-4'>
-      <div className='mb-2 flex items-center justify-between'>
+    <div className='rounded-lg border own-bg-white p-4'>
+      <div className='mb-2 flex flex-wrap items-center justify-between gap-2'>
         <h3 className='text-lg font-semibold own-text-gray-900'>
-          左馬達即時曲線（0x100，最近 60 秒）
+          {label}即時曲線（{canId}，最近 60 秒）
         </h3>
-        <div className='flex items-center gap-3'>
+        <div className='flex flex-wrap items-center gap-3'>
           <span className='text-sm own-text-gray-600'>
-            {last ? `tick ${last.tick}｜${samples.length} 筆` : '尚未收到 0x100 資料'}
+            {last ? `tick ${last.tick}｜${samples.length} 筆` : `尚未收到 ${canId} 資料`}
           </span>
           <ActionButton
             className='h-8 px-2'
             color='green'
             disabled={samples.length === 0}
-            onClick={() => saveCsv(samples)}
+            onClick={() => saveCsv(side, samples)}
           >
             <FileSpreadsheet className='h-4 w-4' />
             輸出 CSV
@@ -216,23 +236,37 @@ export const MotorChart: FC = () => {
             color='blue'
             disabled={samples.length === 0}
             onClick={async () => {
-              for (const def of CHARTS) await saveChartImage(def, samples);
+              for (const def of CHARTS) await saveChartImage(side, def, samples);
             }}
             title='兩張圖各存一張 PNG'
           >
             <Download className='h-4 w-4' />
             全部圖片
           </ActionButton>
-          <ActionButton className='h-8 px-2' color='red' onClick={clearMotorHistory}>
+          <ActionButton className='h-8 px-2' color='red' onClick={() => clearMotorHistory(side)}>
             清除
           </ActionButton>
         </div>
       </div>
-      <div className='grid grid-cols-1 gap-4 xl:grid-cols-2'>
+      <div className='flex flex-col gap-4'>
         {CHARTS.map((def) => (
-          <LineChart key={def.key} def={def} samples={samples} dark={dark} />
+          <LineChart key={def.key} side={side} def={def} samples={samples} dark={dark} />
         ))}
       </div>
+    </div>
+  );
+};
+
+/** 左 / 右馬達 rpm 與 dq 電流即時圖（20Hz，保留 60 秒） */
+export const MotorChart: FC = () => {
+  const [mode] = useTheme();
+  const dark =
+    mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+  return (
+    <div className='mb-6 grid grid-cols-1 gap-4 xl:grid-cols-2'>
+      <MotorPanel side='left' dark={dark} />
+      <MotorPanel side='right' dark={dark} />
     </div>
   );
 };

@@ -8,6 +8,7 @@ import { CanRouteConfig } from './CanPage';
 import { UiShowcaseRouteConfig } from './UiShowcase';
 import { MacroRouteConfig } from './MacroPage';
 import { ClockRouteConfig } from './ClockPage';
+import { HeaterRouteConfig } from './HeaterPage';
 
 /** 導覽列分頁設定 */
 interface NavRoute {
@@ -20,6 +21,7 @@ interface NavRoute {
 
 const navRoutes: NavRoute[] = [
   ClockRouteConfig,
+  HeaterRouteConfig,
   MacroRouteConfig,
   UiShowcaseRouteConfig,
   ConnectionRouteConfig,
@@ -38,4 +40,5 @@ export * from './CanPage';
 export * from './UiShowcase';
 export * from './MacroPage';
 export * from './ClockPage';
+export * from './HeaterPage';
 export { navRoutes, type NavRoute };

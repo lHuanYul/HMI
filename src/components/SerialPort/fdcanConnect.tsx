@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Cable, CircuitBoard, Unplug, type LucideIcon } from "lucide-react";
+import { Cable, CircuitBoard, RotateCcw, Unplug, type LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/ui/button";
@@ -56,6 +56,23 @@ const FdCANConnect = () =>
     }
   };
 
+  // 強制重置：狀態卡住時（例如 Disc 失敗、燈號與實際不符）回到未連線
+  const resetConnection = async () => {
+    try
+    {
+      const result = await invoke<string>("wsfdcan_reset");
+      appendCanLog(`[Sys] ${result}`);
+    }
+    catch (error)
+    {
+      appendCanLog(`[Sys] ${error}`);
+    }
+    finally
+    {
+      setConnectionStatus("serial", "disconnected");
+    }
+  };
+
   return (
     <Card className="own-bg-white own-border-black mb-4 gap-3 py-4">
       <CardHeader className="px-4">
@@ -76,6 +93,13 @@ const FdCANConnect = () =>
           ) : (
             <ActionButton className="w-20 h-9" color="green" onClick={openDevice}>Conn</ActionButton>
           )}
+          <ActionButton
+            className="h-9 px-2" color="gray" onClick={resetConnection}
+            title="強制關閉裝置並清空緩衝，連線狀態回到未連線"
+          >
+            <RotateCcw className="w-4 h-4" />
+            Reset
+          </ActionButton>
           {/* 目前的裝置設定，修改在下方「裝置設定」 */}
           <span className="text-sm own-text-gray-600">
             #{config.deviceIndex} · CAN{config.channel} · {formatBaud(config.abitBaud)} / {formatBaud(config.dbitBaud)}

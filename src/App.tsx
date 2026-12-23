@@ -4,8 +4,8 @@ import _useWebSocket, { ReadyState } from 'react-use-websocket';
 import './index.css';
 import { Layout } from '@/components/Layout';
 import {
-  ControlRouteConfig, DataRouteConfig, RoboticRouteConfig, ConnectionRouteConfig, CanRouteConfig, UiShowcaseRouteConfig, MacroRouteConfig, ClockRouteConfig,
-  HomePage, ControlPage, DataPage, RoboticPage, ConnectionPage, CanPage, UiShowcasePage, MacroPage, ClockPage
+  ControlRouteConfig, DataRouteConfig, RoboticRouteConfig, ConnectionRouteConfig, CanRouteConfig, UiShowcaseRouteConfig, MacroRouteConfig, ClockRouteConfig, HeaterRouteConfig,
+  HomePage, ControlPage, DataPage, RoboticPage, ConnectionPage, CanPage, UiShowcasePage, MacroPage, ClockPage, HeaterPage
 } from '@/pages';
 import { WEBSOCKET_CONFIG } from '@/config/websocket';
 import { useDataReceive, useDataStatistics } from "@/hooks";
@@ -114,6 +114,7 @@ function App() {
           />
           <Route path={MacroRouteConfig.key} element={<MacroPage />} />
           <Route path={ClockRouteConfig.key} element={<ClockPage />} />
+          <Route path={HeaterRouteConfig.key} element={<HeaterPage />} />
           <Route path={UiShowcaseRouteConfig.key} element={<UiShowcasePage />} />
           <Route path='*' element={<Navigate to='/' replace />} />
         </Route>

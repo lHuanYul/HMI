@@ -145,36 +145,36 @@ impl WSFdCanManager
     fn analyze_data(app: AppHandle, frame: CanFdFrame) -> Result<(), String>
     {
         let data = frame.data();
-        match frame.id() {
-            // 一個 tick 一幀：
-            // [0..4] tick (u32)
-            // [4..8] rpm_ref  [8..12] rpm_fbk
-            // [12..16] id_ref [16..20] id_fbk
-            // [20..24] iq_ref [24..28] iq_fbk   (皆為 f32, big-endian)
-            0x100 => {
-                if data.len() < 28 { return Ok(()); }
+        // 0x100 左馬達、0x101 右馬達，格式相同，一個 tick 一幀：
+        // [0..4] tick (u32)
+        // [4..8] rpm_ref  [8..12] rpm_fbk
+        // [12..16] id_ref [16..20] id_fbk
+        // [20..24] iq_ref [24..28] iq_fbk   (皆為 f32, big-endian)
+        let side = match frame.id() {
+            0x100 => MotorSide::Left,
+            0x101 => MotorSide::Right,
+            _ => return Ok(()),
+        };
+        if data.len() < 28 { return Ok(()); }
 
-                let tick = Self::parse_u32_be(&data[0..4]).ok_or("Failed to parse tick")?;
-                let f = |i: usize| -> Result<f32, String> {
-                    let offset = 4 + i * 4;
-                    Self::parse_f32_be(&data[offset..offset + 4])
-                        .ok_or_else(|| format!("Failed to parse motor field {i}"))
-                };
-                let motor = MotorData {
-                    rpm_ref: f(0)?,
-                    rpm_fbk: f(1)?,
-                    id_ref: f(2)?,
-                    id_fbk: f(3)?,
-                    iq_ref: f(4)?,
-                    iq_fbk: f(5)?,
-                };
+        let tick = Self::parse_u32_be(&data[0..4]).ok_or("Failed to parse tick")?;
+        let f = |i: usize| -> Result<f32, String> {
+            let offset = 4 + i * 4;
+            Self::parse_f32_be(&data[offset..offset + 4])
+                .ok_or_else(|| format!("Failed to parse motor field {i}"))
+        };
+        let motor = MotorData {
+            rpm_ref: f(0)?,
+            rpm_fbk: f(1)?,
+            id_ref: f(2)?,
+            id_fbk: f(3)?,
+            iq_ref: f(4)?,
+            iq_fbk: f(5)?,
+        };
 
-                let global = app.state::<GlobalState>();
-                let mut vd = global.vehicle_data.blocking_lock();
-                vd.motor_upd(MotorSide::Left, tick, motor);
-            },
-            _ => { return Ok(()); }
-        }
+        let global = app.state::<GlobalState>();
+        let mut vd = global.vehicle_data.blocking_lock();
+        vd.motor_upd(side, tick, motor);
         Ok(())
     }
 
@@ -390,6 +390,27 @@ pub async fn wsfdcan_close(app: AppHandle) -> Result<String, String>
     state.stop_thread();
     state.close().inspect_err(|e| error!("{e}"))?;
     log_ok!("Device close succeed")
+}
+
+/// 強制重置：停止執行緒、忽略錯誤關閉裝置、清空收發緩衝，並通知前端回到未連線
+/// 用於狀態卡住（例如 USB 拔除後 Disc 失敗、前後端狀態不一致）時
+#[tauri::command]
+pub async fn wsfdcan_reset(app: AppHandle) -> Result<String, String>
+{
+    let global_state = app.state::<GlobalState>();
+    let mut state = global_state.wsfdcan_manager.lock().await;
+    state.stop_thread();
+    let close_result = if state.check_open().is_ok() { state.close() } else { Ok(()) };
+    state.channel = None;
+    state.mode = ChannelMode::Normal;
+    if let Ok(mut buf) = state.tx_buffer.lock() { buf.clear(); }
+    if let Ok(mut buf) = state.rx_buffer.lock() { buf.clear(); }
+    drop(state);
+    emit_connection_status(&app, "serial", ConnectionStatus::Disconnected);
+    match close_result {
+        Ok(()) => log_ok!("Connection reset"),
+        Err(e) => log_ok!("Connection reset (close error ignored: {e})"),
+    }
 }
 
 #[tauri::command]

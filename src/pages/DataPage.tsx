@@ -7,7 +7,7 @@ import { Database } from 'lucide-react';
 
 const DataRouteConfig = {
   key: 'data',
-  label: '數據接收',
+  label: '數據',
   icon: Database,
 };
 

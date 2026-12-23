@@ -5,7 +5,7 @@ import { Bot } from 'lucide-react';
 
 const RoboticRouteConfig = {
   key: 'robotic',
-  label: '手臂控制',
+  label: '手臂',
   icon: Bot,
 };
 

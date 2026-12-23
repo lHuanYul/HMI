@@ -6,6 +6,7 @@ pub mod log_mod;
 pub mod matlab_mod;
 pub mod input_macro;
 pub mod clock_window;
+pub mod tray_mod;
 
 // pub mod tauri_test_mod;
 // pub mod loop_cmd_mod;
